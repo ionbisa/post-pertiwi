@@ -7,7 +7,7 @@ export function useUserRole(){
 }
 export default function Layout({title,subtitle,children}:{title:string;subtitle:string;children:ReactNode}){
  const role=useUserRole();
- const navigation=role==='cashier'?[['/transaksi','bi-cart3','Kasir'],...nav.filter(([href])=>href!=='/transaksi')]:[...nav,['/report','bi-bar-chart-line','Report']];
+ const navigation=role==='cashier'?[['/transaksi','bi-cart3','Kasir'],...nav.filter(([href])=>href!=='/transaksi'&&href!=='/produk')]:[...nav,['/report','bi-bar-chart-line','Report']];
  if(role==='master_admin')navigation.push(['/akun','bi-person-gear','Kelola akun']);
  const [open,setOpen]=useState(false);const [now,setNow]=useState(Date.now());const {url,props}=usePage();const data=props as unknown as {auth:{user:{name:string;role:string};shift:string|null;shift_started_at:string|null};flash:{success?:string}};
  useEffect(()=>{if(data.auth.user.role!=='cashier'||!data.auth.shift_started_at)return;const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer)},[data.auth.user.role,data.auth.shift_started_at]);
