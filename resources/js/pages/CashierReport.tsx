@@ -29,7 +29,11 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
         <div className="report-content cashier-report">
             <header className="section-heading report-heading">
                 <div>
-                    <img className="report-print-logo d-none d-print-block" src="/images/logo-pertiwi.png" alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
+                    <div className="report-print-brand d-none d-print-flex">
+                        <img className="report-print-logo" src="/images/logo-pertiwi.png" alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
+                        <span><strong>PERTIWI FASHION</strong><small>REKAP OPERASIONAL TOKO</small></span>
+                        <small className="report-internal-label">DOKUMEN INTERNAL</small>
+                    </div>
                     <h2>Laporan Transaksi · {titleShift}</h2><p>{dateLabel(date)} · WIB</p>
                 </div>
                 <button type="button" className="btn btn-outline-primary report-controls" onClick={() => window.print()}>

@@ -469,6 +469,11 @@ $border-color:#e5e9f1;
   font-size: .75rem;
 }
 
+@page cashier-report {
+  size: A4 landscape;
+  margin: 11mm;
+}
+
 @media print {
   body:has(.report-content) {
     background: white;
@@ -491,33 +496,177 @@ $border-color:#e5e9f1;
     }
 
     .page-content {
+      max-width: none;
+      width: 100%;
       padding: 0;
+
+      > .alert {
+        display: none !important;
+      }
     }
 
     .report-content {
+      page: cashier-report;
+      width: 100%;
+      color: #1d2d4d;
+      font-size: 9pt;
+
+      .report-print-brand {
+        display: flex !important;
+        align-items: center;
+        gap: 5mm;
+        margin-bottom: 4mm;
+        padding-bottom: 3mm;
+        border-bottom: 1.5pt solid #b48b43;
+      }
+
+      .report-print-logo {
+        width: 22mm;
+        height: 16mm;
+        margin: 0;
+        object-fit: contain;
+      }
+
+      .report-print-brand > span {
+        display: grid;
+        gap: 1mm;
+        color: #203863;
+      }
+
+      .report-print-brand strong {
+        font-size: 15pt;
+        letter-spacing: .4pt;
+      }
+
+      .report-print-brand small {
+        color: #6d7890;
+        font-size: 7pt;
+        letter-spacing: 1pt;
+      }
+
+      .report-internal-label {
+        margin-left: auto;
+        padding: 1.5mm 3mm;
+        border: .6pt solid #d8c89d;
+        border-radius: 2mm;
+        color: #80642f !important;
+        font-weight: 700;
+      }
+
       .report-heading {
+        display: flex;
+        align-items: end;
+        margin: 0 0 5mm;
         break-inside: avoid;
         break-after: avoid;
       }
 
-      .report-print-logo {
-        width: 26mm;
-        height: auto;
-        margin-bottom: 2mm;
+      .report-heading h2 {
+        margin: 0 0 1.5mm;
+        color: #142b59;
+        font-size: 16pt;
+        font-weight: 750;
+      }
+
+      .report-heading p {
+        margin: 0;
+        color: #68788f;
+        font-size: 8pt;
       }
 
       .panel,
       .metric {
-        padding: 8px;
+        padding: 4mm;
+        border: .6pt solid #d9e0eb;
+        border-radius: 2mm;
         box-shadow: none;
       }
 
       .metrics {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4mm;
+        margin-bottom: 5mm;
+      }
+
+      .metric-top {
+        color: #69778d;
+        font-size: 8pt;
+      }
+
+      .metric > strong {
+        margin: 2mm 0 0;
+        color: #18376b;
+        font-size: 15pt;
       }
 
       .table-responsive {
         overflow: visible;
+      }
+
+      .cashier-report-heading {
+        align-items: end;
+        margin-bottom: 3mm;
+      }
+
+      .cashier-report-heading h2 {
+        color: #203863;
+        font-size: 10pt;
+      }
+
+      .cashier-report-heading p {
+        color: #738096;
+        font-size: 7pt;
+      }
+
+      .cashier-transactions-table {
+        min-width: 0;
+        table-layout: auto;
+        font-size: 7pt;
+      }
+
+      .cashier-transactions-table thead th {
+        padding: 2mm 1.5mm;
+        border-bottom: 1pt solid #203863;
+        background: #eaf0f8 !important;
+        color: #203863;
+        font-size: 6.5pt;
+        white-space: normal;
+      }
+
+      .cashier-transactions-table td {
+        padding: 2mm 1.5mm;
+        border-bottom: .5pt solid #dce3ed;
+        color: #30415e;
+        font-size: 7pt;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+
+      .cashier-transactions-table td small {
+        color: #718098 !important;
+        font-size: 6pt;
+      }
+
+      .transaction-reviews {
+        min-width: 0;
+      }
+
+      .transaction-review {
+        padding: 1.5mm;
+        border-left-width: 1pt;
+        background: #f3f6fa !important;
+        break-inside: avoid;
+      }
+
+      .transaction-review strong,
+      .transaction-review p {
+        color: #30415e;
+        font-size: 6.5pt;
+      }
+
+      .transaction-review small {
+        color: #718098 !important;
+        font-size: 5.5pt;
       }
 
       .cashier-review-input {
@@ -525,7 +674,24 @@ $border-color:#e5e9f1;
       }
 
       .report-signatures {
+        gap: 35mm;
+        margin: 10mm 15mm 0;
         break-inside: avoid;
+      }
+
+      .report-signatures b {
+        color: #203863;
+        font-size: 8pt;
+      }
+
+      .report-signatures i {
+        height: 14mm;
+        border-color: #8290a5;
+      }
+
+      .report-signatures small {
+        color: #738096 !important;
+        font-size: 7pt;
       }
 
       thead {
@@ -539,6 +705,15 @@ $border-color:#e5e9f1;
 
       .panel-heading {
         break-after: avoid;
+      }
+
+      .alert {
+        display: none !important;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
       }
     }
   }
