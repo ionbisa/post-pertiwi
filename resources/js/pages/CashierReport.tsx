@@ -49,9 +49,7 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
 
             <section className="panel">
                 <div className="panel-heading cashier-report-heading">
-                    <div><h2>Catatan transaksi dan pemeriksaan shift</h2>
-                        <p className="small text-muted mb-0">Kasir dapat melihat transaksi shift lain pada hari yang sama dan menambahkan catatan pemeriksaan.</p>
-                    </div>
+                    <div><h2>Catatan transaksi</h2></div>
                     <form action="/report" method="get" className="report-controls cashier-shift-filter">
                         <label htmlFor="report-shift-filter">Tampilkan</label>
                         <select id="report-shift-filter" name="shift" className="form-select form-select-sm" value={shift}
