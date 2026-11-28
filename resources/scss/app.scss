@@ -313,7 +313,8 @@ $border-color:#e5e9f1;
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: #14213dcc;
+  background: #14213d66;
+  pointer-events: none;
 }
 
 .shift-modal {
@@ -324,6 +325,7 @@ $border-color:#e5e9f1;
   background: #fff;
   box-shadow: 0 1.5rem 4rem #101b3140;
   text-align: center;
+  pointer-events: auto;
 }
 
 .shift-modal-icon {

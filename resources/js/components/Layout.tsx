@@ -105,7 +105,7 @@ export default function Layout({title, subtitle, children}: {title: string; subt
         </main>
 
         {shiftNoticeDue && <div className="shift-modal-backdrop">
-            <section className="shift-modal" role="dialog" aria-modal="true" aria-labelledby="shift-modal-title">
+            <section className="shift-modal" role="dialog" aria-modal="false" aria-labelledby="shift-modal-title">
                 <div className="shift-modal-icon"><i className="bi bi-clock-history"/></div>
                 <h2 id="shift-modal-title">Waktu pergantian shift</h2>
                 <p>Shift {auth.shift === 'pagi' ? 'Pagi' : 'Sore'} Anda sudah berakhir. Pilih apakah akan melanjutkan tugas atau menutup shift.</p>
@@ -126,6 +126,7 @@ export default function Layout({title, subtitle, children}: {title: string; subt
                     </div>
                     <button type="button" className="btn btn-link mt-2" disabled={submitting} onClick={() => setContinuing(false)}>Kembali</button>
                 </>}
+                <Link href="/report" className="btn btn-link mt-2">Buka laporan shift</Link>
                 {submitting && <p className="small text-muted mt-3 mb-0">Menyimpan pilihan…</p>}
             </section>
         </div>}
