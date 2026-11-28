@@ -293,6 +293,69 @@ $border-color:#e5e9f1;
   color: #68788f;
 }
 
+.cashier-report-heading {
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+.cashier-shift-filter {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  color: #68788f;
+  font-size: .8rem;
+}
+
+.cashier-shift-filter .form-select {
+  min-width: 12rem;
+}
+
+.cashier-transactions-table {
+  min-width: 1050px;
+}
+
+.transaction-reviews {
+  display: grid;
+  gap: .5rem;
+  min-width: 210px;
+}
+
+.transaction-review {
+  padding: .5rem .6rem;
+  border-left: 3px solid #91a5c6;
+  border-radius: .25rem;
+  background: #f5f7fb;
+  overflow-wrap: anywhere;
+}
+
+.transaction-review strong,
+.transaction-review small {
+  display: block;
+}
+
+.transaction-review strong {
+  color: #294779;
+  font-size: .7rem;
+}
+
+.transaction-review small {
+  color: #8a95a6;
+  font-size: .65rem;
+}
+
+.transaction-review p {
+  margin: .25rem 0 0;
+  color: #52627c;
+  font-size: .75rem;
+  white-space: pre-wrap;
+}
+
+.cashier-review-input textarea {
+  min-width: 210px;
+  font-size: .75rem;
+}
+
 .shift-session {
   display: grid;
   gap: .15rem;
@@ -455,6 +518,10 @@ $border-color:#e5e9f1;
 
       .table-responsive {
         overflow: visible;
+      }
+
+      .cashier-review-input {
+        display: none;
       }
 
       .report-signatures {

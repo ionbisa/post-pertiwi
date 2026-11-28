@@ -1,48 +1,109 @@
-import {usePoll} from '@inertiajs/react';
-import Layout, {Empty} from '../components/Layout';
+import {useForm, usePoll} from '@inertiajs/react';
+import Layout, {Empty, Errors} from '../components/Layout';
 import {labels, money} from '../types';
 
-type Transaction={key:string;date:string;time:string;number:string;type:string;party:string;items:string;quantity:number;amount:number;cashier:string;shift:string;notes:string|null;kind:string;cancelled:boolean};
-const number=new Intl.NumberFormat('id-ID');
-const dateLabel=(value:string)=>new Intl.DateTimeFormat('id-ID',{dateStyle:'full',timeZone:'Asia/Jakarta'}).format(new Date(`${value}T00:00:00+07:00`));
+type Review = {id: number; note: string; reviewer: string; shift: string; time: string};
+type Transaction = {
+    key: string; date: string; time: string; number: string; type: string; party: string;
+    items: string; quantity: number; amount: number; cashier: string; shift: string;
+    notes: string | null; kind: string; cancelled: boolean; reviews: Review[];
+};
+type Shift = 'pagi' | 'sore' | 'all';
+const number = new Intl.NumberFormat('id-ID');
+const dateLabel = (value: string) => new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'full', timeZone: 'Asia/Jakarta',
+}).format(new Date(`${value}T00:00:00+07:00`));
+const shiftLabel = (shift: string) => shift === 'pagi' ? 'Shift Pagi' : shift === 'sore' ? 'Shift Sore' : shift;
 
-export default function CashierReport({date,shift,transactions}:{date:string;shift:'pagi'|'sore'|'all';transactions:Transaction[]}) {
-    usePoll(15000,{only:['transactions','date','shift']},{keepAlive:false});
-    const sales=transactions.filter(row=>row.kind==='sale'&&!row.cancelled).reduce((sum,row)=>sum+Number(row.amount),0);
-    const payments=transactions.filter(row=>row.kind==='payment').reduce((sum,row)=>sum+Number(row.amount),0);
-    const refunds=transactions.filter(row=>row.kind==='refund').reduce((sum,row)=>sum+Number(row.amount),0);
-    const shiftLabel=shift==='all'?'Semua Shift Hari Ini':shift==='pagi'?'Shift Pagi':'Shift Sore';
+export default function CashierReport({date, shift, activeShift, transactions}: {
+    date: string; shift: Shift; activeShift: 'pagi' | 'sore' | null; transactions: Transaction[];
+}) {
+    usePoll(15000, {only: ['transactions', 'date', 'shift', 'activeShift']}, {keepAlive: false});
+    const sales = transactions.filter(row => row.kind === 'sale' && !row.cancelled)
+        .reduce((sum, row) => sum + Number(row.amount), 0);
+    const payments = transactions.filter(row => row.kind === 'payment').reduce((sum, row) => sum + Number(row.amount), 0);
+    const refunds = transactions.filter(row => row.kind === 'refund').reduce((sum, row) => sum + Number(row.amount), 0);
+    const titleShift = shift === 'all' ? 'Semua Shift Hari Ini' : shiftLabel(shift);
 
-    return <Layout title="Laporan shift" subtitle={shift==='all'?'Rekap seluruh transaksi dan setoran Anda pada hari ini.':'Rekap transaksi dan setoran yang dicatat pada shift Anda.'}>
+    return <Layout title="Laporan shift" subtitle="Catatan transaksi harian untuk pemeriksaan antarshift dan tindak lanjut komplain.">
         <div className="report-content cashier-report">
             <header className="section-heading report-heading">
-                <div><img className="report-print-logo d-none d-print-block" src="/images/logo-pertiwi.png" alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
-                    <h2>Laporan Kasir · {shiftLabel}</h2><p>{dateLabel(date)} · WIB</p></div>
-                <button type="button" className="btn btn-outline-primary report-controls" onClick={()=>window.print()}><i className="bi bi-printer me-2"/>Cetak laporan</button>
+                <div>
+                    <img className="report-print-logo d-none d-print-block" src="/images/logo-pertiwi.png" alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
+                    <h2>Laporan Transaksi · {titleShift}</h2><p>{dateLabel(date)} · WIB</p>
+                </div>
+                <button type="button" className="btn btn-outline-primary report-controls" onClick={() => window.print()}>
+                    <i className="bi bi-printer me-2"/>Cetak laporan
+                </button>
             </header>
+
             <section className="metrics">
-                <Metric label="Dokumen transaksi" value={number.format(transactions.filter(row=>row.kind==='sale'&&!row.cancelled).length)}/>
+                <Metric label="Transaksi penjualan" value={number.format(transactions.filter(row => row.kind === 'sale' && !row.cancelled).length)}/>
                 <Metric label="Nilai penjualan" value={money(sales)}/>
-                <Metric label="Setoran reseller diterima" value={money(payments-refunds)}/>
+                <Metric label="Setoran reseller bersih" value={money(payments - refunds)}/>
             </section>
+
             <section className="panel">
-                <div className="panel-heading"><div><h2>Catatan transaksi shift</h2><p className="small text-muted mb-0">Daftar diperbarui otomatis setiap 15 detik.</p></div><span>{transactions.length} catatan</span></div>
-                {transactions.length===0?<Empty text="Belum ada transaksi pada shift ini hari ini."/>:<div className="table-responsive"><table className="table">
-                    <thead><tr><th>Waktu / No. bukti</th><th>Jenis transaksi</th><th>Member / pelanggan</th><th>Rincian produk / catatan</th><th className="text-end">Qty</th><th className="text-end">Nilai</th><th>Status</th></tr></thead>
-                    <tbody>{transactions.map(row=><tr key={row.key}>
-                        <td><strong>{row.time}</strong><small className="d-block text-muted">{row.number}</small></td>
-                        <td>{labels[row.type]??(row.type==='reseller_payment'?'Setoran reseller':row.type==='reseller_refund'?'Refund reseller':row.type)}</td>
-                        <td>{row.party}</td>
-                        <td>{row.items||row.notes||'—'}{row.notes&&row.items&&<small className="d-block text-muted">{row.notes}</small>}</td>
-                        <td className="text-end">{row.quantity?`${number.format(row.quantity)} pcs`:'—'}</td>
-                        <td className="text-end text-nowrap">{row.kind==='refund'||row.kind==='return'?`−${money(row.amount)}`:money(row.amount)}</td>
-                        <td>{row.cancelled?'Dibatalkan':row.kind==='return'?'Retur / pengembalian':'Tercatat'}</td>
-                    </tr>)}</tbody>
-                </table></div>}
+                <div className="panel-heading cashier-report-heading">
+                    <div><h2>Catatan transaksi dan pemeriksaan shift</h2>
+                        <p className="small text-muted mb-0">Kasir dapat melihat transaksi shift lain pada hari yang sama dan menambahkan catatan pemeriksaan.</p>
+                    </div>
+                    <form action="/report" method="get" className="report-controls cashier-shift-filter">
+                        <label htmlFor="report-shift-filter">Tampilkan</label>
+                        <select id="report-shift-filter" name="shift" className="form-select form-select-sm" value={shift}
+                            onChange={event => event.currentTarget.form?.requestSubmit()}>
+                            <option value="all">Semua shift hari ini</option>
+                            <option value="pagi">Shift Pagi</option>
+                            <option value="sore">Shift Sore</option>
+                        </select>
+                    </form>
+                </div>
+                {transactions.length === 0 ? <Empty text="Belum ada transaksi pada pilihan shift hari ini."/> : <div className="table-responsive">
+                    <table className="table cashier-transactions-table">
+                        <thead><tr><th>Waktu / No. bukti</th><th>Kasir / shift</th><th>Jenis transaksi</th><th>Member / pelanggan</th><th>Produk / catatan awal</th><th className="text-end">Qty</th><th className="text-end">Nilai</th><th>Catatan pemeriksaan</th></tr></thead>
+                        <tbody>{transactions.map(row => <tr key={row.key}>
+                            <td><strong>{row.time}</strong><small className="d-block text-muted">{row.number}</small></td>
+                            <td>{row.cashier}<small className="d-block text-muted">{shiftLabel(row.shift)}</small></td>
+                            <td>{labels[row.type] ?? (row.type === 'reseller_payment' ? 'Setoran reseller' : row.type === 'reseller_refund' ? 'Refund reseller' : row.type)}
+                                <small className="d-block text-muted">{row.cancelled ? 'Dibatalkan' : row.kind === 'return' ? 'Retur / pengembalian' : 'Tercatat'}</small>
+                            </td>
+                            <td>{row.party}</td>
+                            <td>{row.items || row.notes || '—'}{row.notes && row.items && <small className="d-block text-muted">{row.notes}</small>}</td>
+                            <td className="text-end">{row.quantity ? `${number.format(row.quantity)} pcs` : '—'}</td>
+                            <td className="text-end text-nowrap">{row.kind === 'refund' || row.kind === 'return' ? `−${money(row.amount)}` : money(row.amount)}</td>
+                            <td><TransactionReviews row={row} activeShift={activeShift}/></td>
+                        </tr>)}</tbody>
+                    </table>
+                </div>}
             </section>
-            <section className="report-signatures"><div><b>Kasir · {shiftLabel}</b><i/><small>Nama / tanda tangan</small></div><div><b>Leader toko</b><i/><small>Pemeriksaan laporan</small></div></section>
+
+            <section className="report-signatures"><div><b>Kasir shift berjalan</b><i/><small>Nama / tanda tangan</small></div><div><b>Leader toko</b><i/><small>Pemeriksaan laporan</small></div></section>
         </div>
     </Layout>;
 }
 
-function Metric({label,value}:{label:string;value:string}){return <div className="metric"><div className="metric-top">{label}</div><strong>{value}</strong></div>}
+function TransactionReviews({row, activeShift}: {row: Transaction; activeShift: 'pagi' | 'sore' | null}) {
+    const form = useForm({transaction_type: row.key.startsWith('payment-') ? 'reseller_payment' : 'document', transaction_id: Number(row.key.split('-')[1]), note: ''});
+
+    return <div className="transaction-reviews">
+        {row.reviews.map(review => <article className="transaction-review" key={review.id}>
+            <strong>{review.reviewer} · {shiftLabel(review.shift)}</strong><small>{review.time} WIB</small><p>{review.note}</p>
+        </article>)}
+        {activeShift && <form className="cashier-review-input" onSubmit={event => {
+            event.preventDefault();
+            form.post('/report/catatan-transaksi', {preserveScroll: true, onSuccess: () => form.reset('note')});
+        }}>
+            <Errors errors={form.errors}/>
+            <textarea className="form-control form-control-sm" rows={2} maxLength={1000} required minLength={3}
+                aria-label={`Catatan pemeriksaan untuk ${row.number}`} placeholder="Tulis hasil pemeriksaan atau tindak lanjut"
+                value={form.data.note} onChange={event => form.setData('note', event.target.value)}/>
+            <button type="submit" className="btn btn-sm btn-outline-primary mt-1" disabled={form.processing || form.data.note.trim().length < 3}>
+                {form.processing ? 'Menyimpan…' : 'Tambah catatan'}
+            </button>
+        </form>}
+    </div>;
+}
+
+function Metric({label, value}: {label: string; value: string}) {
+    return <div className="metric"><div className="metric-top">{label}</div><strong>{value}</strong></div>;
+}

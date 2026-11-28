@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Document;
 use App\Models\DocumentItem;
+use App\Models\CashierTransactionNote;
 use App\Models\Member;
 use App\Models\Product;
 use App\Models\ResellerAgreement;
@@ -53,17 +54,18 @@ class OperationsController extends Controller
     {
         $today = CarbonImmutable::today('Asia/Jakarta');
         if ($request->user()->role === 'cashier') {
-            $shift = $request->session()->get('cashier_shift');
+            $shift = $request->validate(['shift' => ['nullable', Rule::in(['all', 'pagi', 'sore'])]])['shift'] ?? 'all';
             $docs = Document::with(['items.product', 'member', 'creator'])
-                ->whereDate('occurred_at', $today->toDateString())->where('created_by', $request->user()->id)
-                ->when($shift, fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
+                ->whereDate('occurred_at', $today->toDateString())->whereNotNull('cashier_shift')
+                ->when($shift !== 'all', fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
             $payments = ResellerPayment::with(['agreement.member', 'creator'])
-                ->whereDate('paid_at', $today->toDateString())->where('created_by', $request->user()->id)
-                ->when($shift, fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
+                ->whereDate('paid_at', $today->toDateString())->whereNotNull('cashier_shift')
+                ->when($shift !== 'all', fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
 
             return Inertia::render('CashierReport', [
                 'date' => $today->toDateString(),
-                'shift' => $shift ?? 'all',
+                'shift' => $shift,
+                'activeShift' => $request->session()->get('cashier_shift'),
                 'transactions' => $this->formatReportTransactions($docs, $payments),
             ]);
         }
@@ -155,7 +157,18 @@ class OperationsController extends Controller
 
     private function formatReportTransactions($documents, $payments)
     {
-        $documentRows = $documents->map(function (Document $document) {
+        $documentNotes = CashierTransactionNote::with('creator')->where('transaction_type', 'document')
+            ->whereIn('transaction_id', $documents->pluck('id'))->get()->groupBy('transaction_id');
+        $paymentNotes = CashierTransactionNote::with('creator')->where('transaction_type', 'reseller_payment')
+            ->whereIn('transaction_id', $payments->pluck('id'))->get()->groupBy('transaction_id');
+        $formatNotes = fn ($notes) => $notes->map(fn (CashierTransactionNote $note) => [
+            'id' => $note->id,
+            'note' => $note->note,
+            'reviewer' => $note->creator?->name ?? 'Kasir',
+            'shift' => $note->cashier_shift ?? 'Tidak tercatat',
+            'time' => $note->created_at?->timezone('Asia/Jakarta')->format('H:i') ?? '—',
+        ])->values();
+        $documentRows = $documents->map(function (Document $document) use ($documentNotes, $formatNotes) {
             $quantity = (int) $document->items->sum('quantity');
             $amount = (float) $document->items->sum(fn ($item) => $item->quantity * (float) $item->unit_price);
             $saleTypes = ['retail_sale', 'buyout_sale', 'consignment_sale'];
@@ -176,6 +189,7 @@ class OperationsController extends Controller
                 'notes' => $document->notes,
                 'kind' => in_array($document->type, $saleTypes, true) ? 'sale' : (in_array($document->type, $returnTypes, true) ? 'return' : 'document'),
                 'cancelled' => $document->cancelled_at !== null,
+                'reviews' => $formatNotes($documentNotes->get($document->id, collect())),
             ];
         });
         $paymentRows = $payments->map(fn (ResellerPayment $payment) => [
@@ -193,9 +207,33 @@ class OperationsController extends Controller
             'notes' => $payment->notes,
             'kind' => $payment->type === 'payment' ? 'payment' : 'refund',
             'cancelled' => false,
+            'reviews' => $formatNotes($paymentNotes->get($payment->id, collect())),
         ]);
 
         return $documentRows->concat($paymentRows)->sortByDesc(fn ($row) => $row['date'].' '.$row['time'])->values();
+    }
+
+    public function storeCashierTransactionNote(Request $request)
+    {
+        abort_unless($request->user()->role === 'cashier', 403);
+        $data = $request->validate([
+            'transaction_type' => ['required', Rule::in(['document', 'reseller_payment'])],
+            'transaction_id' => ['required', 'integer', 'min:1'],
+            'note' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+        $today = CarbonImmutable::today('Asia/Jakarta')->toDateString();
+        $transactionExists = $data['transaction_type'] === 'document'
+            ? Document::whereKey($data['transaction_id'])->whereDate('occurred_at', $today)->exists()
+            : ResellerPayment::whereKey($data['transaction_id'])->whereDate('paid_at', $today)->exists();
+        abort_unless($transactionExists, 404);
+
+        CashierTransactionNote::create([
+            ...$data,
+            'created_by' => $request->user()->id,
+            'cashier_shift' => $request->session()->get('cashier_shift'),
+        ]);
+
+        return back()->with('success', 'Catatan tindak lanjut berhasil ditambahkan.');
     }
 
     private function salesByChannel(string $start, string $end, ?string $shift = null)

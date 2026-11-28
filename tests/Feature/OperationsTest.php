@@ -208,7 +208,7 @@ class OperationsTest extends TestCase
         $this->get('/transaksi')->assertInertia(fn ($page) => $page->component('Cashier')
             ->where('currentShift', 'pagi')->has('documents', 1));
         $this->get('/report')->assertInertia(fn ($page) => $page->component('CashierReport')
-            ->where('shift', 'pagi')->has('transactions', 1)
+            ->where('shift', 'all')->where('activeShift', 'pagi')->has('transactions', 1)
             ->where('transactions.0.cashier', 'Kasir Pagi'));
     }
 
@@ -220,7 +220,7 @@ class OperationsTest extends TestCase
                 ->component('CashierReport')->where('shift', 'all'));
         $this->withSession(['cashier_shift' => 'sore'])
             ->get('/report')->assertOk()->assertInertia(fn ($page) => $page
-                ->component('CashierReport')->where('shift', 'sore'));
+                ->component('CashierReport')->where('shift', 'all')->where('activeShift', 'sore'));
 
         $now = Carbon::now('Asia/Jakarta')->setTime(15, 5);
         Carbon::setTestNow($now);
@@ -245,6 +245,36 @@ class OperationsTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_cashier_can_review_previous_shift_transactions_and_add_a_note(): void
+    {
+        $this->record('receipt', 1)->assertSessionHasNoErrors();
+        $morningCashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Pagi']);
+        $this->actingAs($morningCashier)->withSession(['cashier_shift' => 'pagi'])->post('/transaksi', [
+            'request_key' => (string) Str::uuid(), 'type' => 'retail_sale',
+            'occurred_at' => today()->toDateString(),
+            'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
+            'customer_tier' => 'public', 'channel' => 'offline',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $document = Document::where('created_by', $morningCashier->id)->where('type', 'retail_sale')->sole();
+
+        $afternoonCashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Sore']);
+        $this->actingAs($afternoonCashier)->withSession(['cashier_shift' => 'sore'])
+            ->get('/report')->assertInertia(fn ($page) => $page->component('CashierReport')
+                ->where('shift', 'all')->where('activeShift', 'sore')->has('transactions', 1));
+        $this->post('/report/catatan-transaksi', [
+            'transaction_type' => 'document', 'transaction_id' => $document->id,
+            'note' => 'Pesanan sudah diperiksa bersama pelanggan.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('cashier_transaction_notes', [
+            'transaction_type' => 'document', 'transaction_id' => $document->id,
+            'created_by' => $afternoonCashier->id, 'cashier_shift' => 'sore',
+        ]);
+        $this->get('/report?shift=pagi')->assertInertia(fn ($page) => $page
+            ->where('shift', 'pagi')->where('transactions.0.reviews.0.reviewer', 'Kasir Sore')
+            ->where('transactions.0.reviews.0.shift', 'sore'));
     }
 
     private function createResellerAgreement(Product $product, int $quantity): ResellerAgreement

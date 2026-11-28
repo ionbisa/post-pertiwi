@@ -41,6 +41,7 @@ Route::middleware(['auth', EnsureCashierShift::class])->group(function () {
     Route::patch('/member/{member}', [OperationsController::class, 'updateMember'])->can('manage-operations');
     Route::delete('/member/{member}', [OperationsController::class, 'deleteMember'])->can('manage-operations');
     Route::get('/report', [OperationsController::class, 'report'])->name('report');
+    Route::post('/report/catatan-transaksi', [OperationsController::class, 'storeCashierTransactionNote'])->name('report.transaction-note');
     Route::get('/stok', [OperationsController::class, 'inventory']);
     Route::get('/transaksi', [OperationsController::class, 'transactions']);
     Route::post('/transaksi', [OperationsController::class, 'storeTransaction']);
