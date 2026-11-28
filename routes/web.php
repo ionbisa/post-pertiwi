@@ -14,11 +14,13 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/pilih-sift', fn () => redirect()->route('dashboard'));
     Route::post('/pilih-sift', [AuthController::class, 'storeShift']);
+    Route::post('/shift/lanjutkan', [AuthController::class, 'continueShift'])->name('shift.continue');
+    Route::post('/shift/tutup', [AuthController::class, 'closeShift'])->name('shift.close');
+    Route::post('/logout', [AuthController::class, 'destroy']);
 });
 Route::middleware(['auth', EnsureCashierShift::class])->group(function () {
     Route::get('/akun', [AccountController::class, 'index'])->can('manage-accounts');
     Route::post('/akun', [AccountController::class, 'store'])->can('manage-accounts');
-    Route::post('/logout', [AuthController::class, 'destroy']);
     Route::get('/', [OperationsController::class, 'dashboard'])->name('dashboard');
     Route::get('/katalog-reseller', [ResellerController::class, 'catalog'])->name('reseller.catalog');
     Route::get('/reseller', [ResellerController::class, 'index'])->name('reseller.index');

@@ -6,19 +6,19 @@ type Transaction={key:string;date:string;time:string;number:string;type:string;p
 const number=new Intl.NumberFormat('id-ID');
 const dateLabel=(value:string)=>new Intl.DateTimeFormat('id-ID',{dateStyle:'full',timeZone:'Asia/Jakarta'}).format(new Date(`${value}T00:00:00+07:00`));
 
-export default function CashierReport({date,shift,transactions}:{date:string;shift:'pagi'|'sore';transactions:Transaction[]}) {
+export default function CashierReport({date,shift,transactions}:{date:string;shift:'pagi'|'sore'|'all';transactions:Transaction[]}) {
     usePoll(15000,{only:['transactions','date','shift']},{keepAlive:false});
     const sales=transactions.filter(row=>row.kind==='sale'&&!row.cancelled).reduce((sum,row)=>sum+Number(row.amount),0);
     const payments=transactions.filter(row=>row.kind==='payment').reduce((sum,row)=>sum+Number(row.amount),0);
     const refunds=transactions.filter(row=>row.kind==='refund').reduce((sum,row)=>sum+Number(row.amount),0);
-    const shiftLabel=shift==='pagi'?'Shift Pagi':'Shift Sore';
+    const shiftLabel=shift==='all'?'Semua Shift Hari Ini':shift==='pagi'?'Shift Pagi':'Shift Sore';
 
-    return <Layout title="Laporan shift" subtitle="Rekap transaksi dan setoran yang dicatat pada shift Anda.">
+    return <Layout title="Laporan shift" subtitle={shift==='all'?'Rekap seluruh transaksi dan setoran Anda pada hari ini.':'Rekap transaksi dan setoran yang dicatat pada shift Anda.'}>
         <div className="report-content cashier-report">
             <header className="section-heading report-heading">
                 <div><img className="report-print-logo d-none d-print-block" src="/images/logo-pertiwi.png" alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
                     <h2>Laporan Kasir · {shiftLabel}</h2><p>{dateLabel(date)} · WIB</p></div>
-                <button type="button" className="btn btn-outline-primary report-controls" onClick={()=>window.print()}><i className="bi bi-printer me-2"/>Cetak laporan shift</button>
+                <button type="button" className="btn btn-outline-primary report-controls" onClick={()=>window.print()}><i className="bi bi-printer me-2"/>Cetak laporan</button>
             </header>
             <section className="metrics">
                 <Metric label="Dokumen transaksi" value={number.format(transactions.filter(row=>row.kind==='sale'&&!row.cancelled).length)}/>

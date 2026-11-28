@@ -56,14 +56,14 @@ class OperationsController extends Controller
             $shift = $request->session()->get('cashier_shift');
             $docs = Document::with(['items.product', 'member', 'creator'])
                 ->whereDate('occurred_at', $today->toDateString())->where('created_by', $request->user()->id)
-                ->where('cashier_shift', $shift)->latest('id')->get();
+                ->when($shift, fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
             $payments = ResellerPayment::with(['agreement.member', 'creator'])
                 ->whereDate('paid_at', $today->toDateString())->where('created_by', $request->user()->id)
-                ->where('cashier_shift', $shift)->latest('id')->get();
+                ->when($shift, fn ($query) => $query->where('cashier_shift', $shift))->latest('id')->get();
 
             return Inertia::render('CashierReport', [
                 'date' => $today->toDateString(),
-                'shift' => $shift,
+                'shift' => $shift ?? 'all',
                 'transactions' => $this->formatReportTransactions($docs, $payments),
             ]);
         }

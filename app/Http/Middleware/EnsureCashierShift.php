@@ -12,7 +12,7 @@ class EnsureCashierShift
     {
         if ($request->user()?->role === 'cashier'
             && ! $request->session()->has('cashier_shift')
-            && ! $request->routeIs('dashboard')) {
+            && ! $request->routeIs('dashboard', 'report')) {
             return redirect('/');
         }
 

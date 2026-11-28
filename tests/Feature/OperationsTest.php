@@ -12,6 +12,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use App\Services\InventoryService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -209,6 +210,38 @@ class OperationsTest extends TestCase
         $this->get('/report')->assertInertia(fn ($page) => $page->component('CashierReport')
             ->where('shift', 'pagi')->has('transactions', 1)
             ->where('transactions.0.cashier', 'Kasir Pagi'));
+    }
+
+    public function test_cashier_report_is_open_without_active_shift_and_shift_change_choices_are_saved(): void
+    {
+        $cashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Shift']);
+        $this->actingAs($cashier)->withSession(['cashier_shift_closed' => true])
+            ->get('/report')->assertOk()->assertInertia(fn ($page) => $page
+                ->component('CashierReport')->where('shift', 'all'));
+
+        $now = Carbon::now('Asia/Jakarta')->setTime(15, 5);
+        Carbon::setTestNow($now);
+        try {
+            $endAt = $now->copy()->startOfDay()->setTime(15, 0)->toIso8601String();
+            $this->withSession([
+                'cashier_shift' => 'pagi',
+                'cashier_shift_started_at' => $now->copy()->subHours(6)->toIso8601String(),
+                'cashier_shift_end_at' => $endAt,
+                'cashier_shift_closed' => false,
+            ])->post('/shift/lanjutkan', ['action' => 'replace', 'replacement_shift' => 'sore'])
+                ->assertRedirect('/transaksi')->assertSessionHas('cashier_shift', 'sore');
+
+            Carbon::setTestNow($now->copy()->setTime(22, 5));
+            $tomorrowAtThree = $now->copy()->addDay()->setTime(15, 0)->toIso8601String();
+            $this->post('/shift/lanjutkan', ['action' => 'overtime'])
+                ->assertSessionHas('cashier_shift_overtime', true)
+                ->assertSessionHas('cashier_shift_end_at', $tomorrowAtThree);
+
+            $this->post('/shift/tutup')->assertRedirect('/report')
+                ->assertSessionMissing('cashier_shift')->assertSessionHas('cashier_shift_closed', true);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     private function createResellerAgreement(Product $product, int $quantity): ResellerAgreement

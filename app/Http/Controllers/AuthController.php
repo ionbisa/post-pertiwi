@@ -37,6 +37,7 @@ class AuthController extends Controller
     public function storeShift(Request $request)
     {
         abort_unless($request->user()->role === 'cashier', 403);
+        abort_if((bool) $request->session()->get('cashier_shift_closed', false), 403, 'Shift sudah ditutup. Keluar dari akun sebelum memulai shift baru.');
         $data = $request->validate(['shift' => ['required', Rule::in(['pagi', 'sore'])]]);
         $now = CarbonImmutable::now('Asia/Jakarta');
         $minutes = ((int) $now->format('H') * 60) + (int) $now->format('i');
@@ -54,8 +55,58 @@ class AuthController extends Controller
 
         $request->session()->put('cashier_shift', $data['shift']);
         $request->session()->put('cashier_shift_started_at', $now->toIso8601String());
+        $request->session()->put('cashier_shift_end_at', $this->nextShiftEnd($data['shift'], $now)->toIso8601String());
+        $request->session()->forget(['cashier_shift_closed', 'cashier_shift_overtime', 'cashier_shift_notice_handled_for']);
 
-        return redirect('/transaksi')->with('success', 'Anda masuk '.($data['shift'] === 'pagi' ? 'Sift Pagi' : 'Sift Sore').'.');
+        return redirect('/transaksi')->with('success', 'Anda masuk '.($data['shift'] === 'pagi' ? 'Shift Pagi' : 'Shift Sore').'.');
+    }
+
+    public function continueShift(Request $request)
+    {
+        abort_unless($request->user()->role === 'cashier', 403);
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['overtime', 'replace'])],
+            'replacement_shift' => ['required_if:action,replace', 'nullable', Rule::in(['pagi', 'sore'])],
+        ]);
+        $currentShift = $request->session()->get('cashier_shift');
+        $endAt = $request->session()->get('cashier_shift_end_at');
+        abort_unless($currentShift && $endAt, 422, 'Tidak ada shift aktif untuk diperpanjang atau digantikan.');
+
+        $now = CarbonImmutable::now('Asia/Jakarta');
+        $end = CarbonImmutable::parse($endAt)->setTimezone('Asia/Jakarta');
+        abort_unless($now->greaterThanOrEqualTo($end), 422, 'Pilihan pergantian shift belum tersedia.');
+        if ($data['action'] === 'overtime') {
+            $request->session()->put('cashier_shift_notice_handled_for', $endAt);
+            $request->session()->put('cashier_shift_overtime', true);
+            $request->session()->put('cashier_shift_end_at', $this->nextCoverageEnd($currentShift, $now)->toIso8601String());
+
+            return back()->with('success', 'Lembur dicatat. Shift aktif tetap sama.');
+        }
+
+        $replacementShift = $data['replacement_shift'];
+        validator(['replacement_shift' => $replacementShift], [
+            'replacement_shift' => [Rule::notIn([$currentShift])],
+        ], ['replacement_shift.not_in' => 'Pilih shift yang berbeda untuk menggantikan rekan kerja.'])->validate();
+
+        $request->session()->put('cashier_shift_notice_handled_for', $endAt);
+        $request->session()->put('cashier_shift', $replacementShift);
+        $request->session()->put('cashier_shift_started_at', $now->toIso8601String());
+        $request->session()->put('cashier_shift_end_at', $this->nextShiftEnd($replacementShift, $now)->toIso8601String());
+        $request->session()->put('cashier_shift_overtime', false);
+
+        return redirect('/transaksi')->with('success', 'Anda tercatat menggantikan Shift '.ucfirst($replacementShift).'.');
+    }
+
+    public function closeShift(Request $request)
+    {
+        abort_unless($request->user()->role === 'cashier', 403);
+        $request->session()->forget([
+            'cashier_shift', 'cashier_shift_started_at', 'cashier_shift_end_at',
+            'cashier_shift_overtime', 'cashier_shift_notice_handled_for',
+        ]);
+        $request->session()->put('cashier_shift_closed', true);
+
+        return redirect('/report')->with('success', 'Shift ditutup. Laporan hari ini tetap dapat dibuka dan dicetak.');
     }
 
     public function destroy(Request $request)
@@ -65,5 +116,21 @@ class AuthController extends Controller
         $request->session()->regenerateToken();
 
         return redirect('/login');
+    }
+
+    private function nextShiftEnd(string $shift, CarbonImmutable $from): CarbonImmutable
+    {
+        $end = $from->startOfDay()->setTime($shift === 'pagi' ? 15 : 22, 0);
+
+        return $end->greaterThan($from) ? $end : $end->addDay();
+    }
+
+    private function nextCoverageEnd(string $shift, CarbonImmutable $from): CarbonImmutable
+    {
+        $end = $shift === 'pagi'
+            ? $from->startOfDay()->setTime(22, 0)
+            : $from->startOfDay()->addDay()->setTime(15, 0);
+
+        return $end->greaterThan($from) ? $end : $end->addDay();
     }
 }
