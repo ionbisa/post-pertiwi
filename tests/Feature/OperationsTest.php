@@ -218,6 +218,9 @@ class OperationsTest extends TestCase
         $this->actingAs($cashier)->withSession(['cashier_shift_closed' => true])
             ->get('/report')->assertOk()->assertInertia(fn ($page) => $page
                 ->component('CashierReport')->where('shift', 'all'));
+        $this->withSession(['cashier_shift' => 'sore'])
+            ->get('/report')->assertOk()->assertInertia(fn ($page) => $page
+                ->component('CashierReport')->where('shift', 'sore'));
 
         $now = Carbon::now('Asia/Jakarta')->setTime(15, 5);
         Carbon::setTestNow($now);

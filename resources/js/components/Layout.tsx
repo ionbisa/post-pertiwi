@@ -73,10 +73,14 @@ export default function Layout({title, subtitle, children}: {title: string; subt
                 <span>PERTIWI<small>FASHION MANAGEMENT</small></span>
             </Link>
             <div className="nav-label">RUANG KERJA</div>
-            <nav>{navigation.map(([href, icon, label]) => <Link key={href} href={href} onClick={() => setOpen(false)}
-                className={`nav-item ${url.split('?')[0] === href ? 'active' : ''}`}>
-                <i className={`bi ${icon}`}/>{label}
-            </Link>)}</nav>
+            <nav>{navigation.map(([href, icon, label]) => {
+                const className = `nav-item ${url.split('?')[0] === href ? 'active' : ''}`;
+                const contents = <><i className={`bi ${icon}`}/>{label}</>;
+
+                return href === '/report' && role === 'cashier'
+                    ? <a key={href} href={href} onClick={() => setOpen(false)} className={className}>{contents}</a>
+                    : <Link key={href} href={href} onClick={() => setOpen(false)} className={className}>{contents}</Link>;
+            })}</nav>
             <div className="sidebar-footer"><span className="status-dot"/> Fondasi operasional v0.1<small>Gudang · Penjualan · Member</small></div>
         </aside>
         {open && <button className="sidebar-shade" aria-label="Tutup menu" onClick={() => setOpen(false)}/>}
