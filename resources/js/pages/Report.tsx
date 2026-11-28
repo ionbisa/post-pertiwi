@@ -10,6 +10,9 @@ type Size = Sales & {size: string};
 type Product = Size & {id: number; sku: string; name: string; category: string; color: string};
 type Reseller = Sales & {id: number; name: string; unsold_returned: Quantity};
 type Row = Sales & {key: string | number; label: string; detail?: string; unsold_returned?: Quantity};
+type Shift='all'|'pagi'|'sore';
+type Transaction={key:string;date:string;time:string;number:string;type:string;party:string;items:string;quantity:number;amount:number;cashier:string;shift:string;notes:string|null;kind:string;cancelled:boolean};
+type ShiftRow={key:string;cashier:string;shift:string;transactions:number;sales_value:number;reseller_payments:number};
 
 const periods = {day: 'Harian', week: 'Mingguan', month: 'Bulanan', year: 'Tahunan', custom: 'Rentang khusus'};
 type Period = keyof typeof periods;
@@ -25,8 +28,9 @@ const sum = <T,>(rows: T[], value: (row: T) => Quantity) =>
     rows.reduce((total, row) => total + Number(value(row)), 0);
 const net = (row: Sales) => Number(row.gross) - Number(row.returns_value);
 
-export default function Report({period, date: referenceDate, dates, channels, sizes, products, resellerCount, resellers, stock}: {
+export default function Report({period, shift, date: referenceDate, dates, channels, sizes, products, resellerCount, resellers, stock, transactions, shiftSummary}: {
     period: Period;
+    shift: Shift;
     date: string;
     dates: Dates;
     channels: Channel[];
@@ -35,8 +39,10 @@ export default function Report({period, date: referenceDate, dates, channels, si
     resellerCount: number;
     resellers: Reseller[];
     stock: Record<string, Quantity>;
+    transactions: Transaction[];
+    shiftSummary: ShiftRow[];
 }) {
-    const filter = useForm({period, date: referenceDate, ...dates});
+    const filter = useForm({period, shift, date: referenceDate, ...dates});
     const {errors} = usePage().props;
     const channelRows = [...new Set([...Object.keys(channelNames), ...channels.map(row => row.channel ?? '')])]
         .map(key => ({
@@ -65,6 +71,11 @@ export default function Report({period, date: referenceDate, dates, channels, si
                                 {Object.entries(periods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                             </select>
                         </label>
+                        <label className="form-label col-sm-6 col-lg-3 mb-0">Shift
+                            <select className="form-select mt-1" value={filter.data.shift} onChange={event=>filter.setData('shift',event.target.value as Shift)}>
+                                <option value="all">Semua shift / operasional</option><option value="pagi">Shift Pagi</option><option value="sore">Shift Sore</option>
+                            </select>
+                        </label>
                         {filter.data.period === 'custom' ? <>
                             <label className="form-label col-sm-6 col-lg-3 mb-0">Tanggal awal
                                 <input type="date" className="form-control mt-1" required value={filter.data.from}
@@ -89,7 +100,7 @@ export default function Report({period, date: referenceDate, dates, channels, si
                         <img className="report-print-logo d-none d-print-block" src="/images/logo-pertiwi.png"
                             alt="Logo Pertiwi Fashion" width={1484} height={1060}/>
                         <h2>Laporan {periods[period].toLowerCase()} · LIPAT by Pertiwi Fashion</h2>
-                        <p>{date(dates.from)} – {date(dates.to)} · WIB</p>
+                        <p>{date(dates.from)} – {date(dates.to)} · {shift==='all'?'Semua shift':shift==='pagi'?'Shift Pagi':'Shift Sore'} · WIB</p>
                     </div>
                     <button type="button" className="btn btn-outline-primary report-controls" disabled={filter.processing}
                         onClick={() => window.print()}>
@@ -123,6 +134,9 @@ export default function Report({period, date: referenceDate, dates, channels, si
                     rows={products.map(row => ({...row, key: row.id, label: row.name,
                         detail: `${row.sku} · ${row.category} · ${row.color} · ${row.size}`}))}/>
 
+                <ShiftTable rows={shiftSummary}/>
+                <TransactionTable rows={transactions}/>
+
                 <section className="panel">
                     <div className="panel-heading">
                         <div><h2>Stok saat ini</h2><p className="small text-muted mb-0 mt-1">Saldo terbaru, terlepas dari periode penjualan.</p></div>
@@ -138,6 +152,15 @@ export default function Report({period, date: referenceDate, dates, channels, si
             </div>
         </Layout>
     );
+}
+
+function ShiftTable({rows}:{rows:ShiftRow[]}){
+    return <section className="panel mb-4"><div className="panel-heading"><h2>Rekap per kasir dan shift</h2></div>{rows.length===0?<Empty text="Belum ada transaksi kasir pada periode ini."/>:<div className="table-responsive"><table className="table"><thead><tr><th>Kasir</th><th>Shift</th><th className="text-end">Jumlah transaksi</th><th className="text-end">Nilai penjualan</th><th className="text-end">Setoran reseller bersih</th></tr></thead><tbody>{rows.map(row=><tr key={row.key}><th>{row.cashier}</th><td>{row.shift==='pagi'?'Shift Pagi':row.shift==='sore'?'Shift Sore':row.shift}</td><td className="text-end">{number.format(row.transactions)}</td><td className="text-end">{money(row.sales_value)}</td><td className="text-end">{money(row.reseller_payments)}</td></tr>)}</tbody></table></div>}</section>;
+}
+
+function TransactionTable({rows}:{rows:Transaction[]}){
+    const typeNames:Record<string,string>={receipt:'Barang masuk',consignment:'Pengambilan reseller',retail_sale:'Penjualan customer umum',buyout_sale:'Beli putus member',consignment_sale:'Penjualan titipan reseller',sale_return:'Retur penjualan',consignment_return:'Pengembalian produk reseller',quotation:'Penawaran',purchase_order:'Purchase Order',reseller_payment:'Setoran reseller',reseller_refund:'Refund reseller'};
+    return <section className="panel mb-4"><div className="panel-heading"><div><h2>Rincian transaksi dan setoran</h2><p className="small text-muted mb-0">Catatan penjualan, transaksi member/reseller, pengembalian, dan pembayaran yang dibuat dalam periode terpilih.</p></div></div>{rows.length===0?<Empty text="Belum ada transaksi pada periode ini."/>:<div className="table-responsive"><table className="table"><thead><tr><th>Tanggal / waktu</th><th>Kasir / shift</th><th>Jenis / nomor</th><th>Member / pelanggan</th><th>Rincian</th><th className="text-end">Qty</th><th className="text-end">Nilai</th></tr></thead><tbody>{rows.map(row=><tr key={row.key}><td>{date(row.date)}<small className="d-block text-muted">{row.time}</small></td><td>{row.cashier}<small className="d-block text-muted">{row.shift==='pagi'?'Shift Pagi':row.shift==='sore'?'Shift Sore':row.shift}</small></td><td>{typeNames[row.type]??row.type}<small className="d-block text-muted">{row.number}{row.cancelled?' · Dibatalkan':''}</small></td><td>{row.party}</td><td>{row.items||row.notes||'—'}</td><td className="text-end">{row.quantity?pieces(row.quantity):'—'}</td><td className="text-end text-nowrap">{row.kind==='refund'||row.kind==='return'?`−${money(row.amount)}`:money(row.amount)}</td></tr>)}</tbody></table></div>}</section>;
 }
 
 function Metrics({values}: {values: [string, string][]}) {

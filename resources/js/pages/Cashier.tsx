@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {router, useForm} from '@inertiajs/react';
+import {router, useForm, usePoll} from '@inertiajs/react';
 import Layout, {Empty, Errors} from '../components/Layout';
 import {customerTiers, labels, money, productPrice, type CustomerTier, type Doc, type Product} from '../types';
 
@@ -76,12 +76,14 @@ function EditOrder({document, products, close}: {document: CashierDocument; prod
     </form>;
 }
 
-export default function Cashier({products, documents, transactionDate, savedDocumentId}: {
+export default function Cashier({products, documents, transactionDate, currentShift, savedDocumentId}: {
     products: Product[];
     documents: CashierDocument[];
     transactionDate: string;
+    currentShift: string;
     savedDocumentId: number | null;
 }) {
+    usePoll(15000, {only: ['documents', 'transactionDate', 'currentShift']}, {keepAlive: false});
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState('');
     const [editing, setEditing] = useState<CashierDocument | null>(null);
@@ -308,7 +310,7 @@ export default function Cashier({products, documents, transactionDate, savedDocu
 
             <section className="panel mt-4">
                 <div className="panel-heading">
-                    <h2>Dokumen terakhir</h2>
+                    <div><h2>Transaksi hari ini · Shift {currentShift === 'pagi' ? 'Pagi' : 'Sore'}</h2><small className="text-muted">Diperbarui otomatis setiap 15 detik · {formatDate(transactionDate)}</small></div>
 
                 </div>
                 <Errors errors={cancelErrors}/>
@@ -317,6 +319,7 @@ export default function Cashier({products, documents, transactionDate, savedDocu
                         <thead><tr><th>Dokumen</th><th>Pelanggan</th><th>Produk</th><th>Total</th><th>Tindakan</th></tr></thead>
                         <tbody>{documents.map(document => <tr key={document.id}>
                             <td><strong>{modes[document.type as Mode].document}</strong><div className="small text-muted">{document.number}</div>
+                                {document.created_at&&<small className="d-block text-muted">{new Intl.DateTimeFormat('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}).format(new Date(document.created_at))} WIB</small>}
                                 {document.cancelled_at && <span className="badge text-bg-secondary">Dibatalkan</span>}
                             </td>
                             <td>{document.customer || '—'}</td>

@@ -192,6 +192,25 @@ class OperationsTest extends TestCase
         $this->assertSame('completed', $agreement->fresh()->status);
     }
 
+    public function test_cashier_daily_log_and_report_are_scoped_to_the_active_shift(): void
+    {
+        $this->record('receipt', 1)->assertSessionHasNoErrors();
+        $cashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Pagi']);
+        $this->actingAs($cashier)->withSession(['cashier_shift' => 'pagi'])->post('/transaksi', [
+            'request_key' => (string) Str::uuid(), 'type' => 'retail_sale',
+            'occurred_at' => today()->toDateString(),
+            'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
+            'customer_tier' => 'public', 'channel' => 'offline',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('documents', ['created_by' => $cashier->id, 'cashier_shift' => 'pagi', 'type' => 'retail_sale']);
+        $this->get('/transaksi')->assertInertia(fn ($page) => $page->component('Cashier')
+            ->where('currentShift', 'pagi')->has('documents', 1));
+        $this->get('/report')->assertInertia(fn ($page) => $page->component('CashierReport')
+            ->where('shift', 'pagi')->has('transactions', 1)
+            ->where('transactions.0.cashier', 'Kasir Pagi'));
+    }
+
     private function createResellerAgreement(Product $product, int $quantity): ResellerAgreement
     {
         app(InventoryService::class)->post([

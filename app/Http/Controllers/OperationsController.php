@@ -7,6 +7,7 @@ use App\Models\DocumentItem;
 use App\Models\Member;
 use App\Models\Product;
 use App\Models\ResellerAgreement;
+use App\Models\ResellerPayment;
 use App\Models\StockBalance;
 use App\Models\StockLocation;
 use App\Services\InventoryService;
@@ -51,14 +52,33 @@ class OperationsController extends Controller
     public function report(Request $request)
     {
         $today = CarbonImmutable::today('Asia/Jakarta');
+        if ($request->user()->role === 'cashier') {
+            $shift = $request->session()->get('cashier_shift');
+            $docs = Document::with(['items.product', 'member', 'creator'])
+                ->whereDate('occurred_at', $today->toDateString())->where('created_by', $request->user()->id)
+                ->where('cashier_shift', $shift)->latest('id')->get();
+            $payments = ResellerPayment::with(['agreement.member', 'creator'])
+                ->whereDate('paid_at', $today->toDateString())->where('created_by', $request->user()->id)
+                ->where('cashier_shift', $shift)->latest('id')->get();
+
+            return Inertia::render('CashierReport', [
+                'date' => $today->toDateString(),
+                'shift' => $shift,
+                'transactions' => $this->formatReportTransactions($docs, $payments),
+            ]);
+        }
+
         $period = $request->query('period', $request->hasAny(['from', 'to']) ? 'custom' : 'month');
+        $shift = $request->query('shift', 'all');
         $filters = validator([
             'period' => $period,
+            'shift' => $shift,
             'date' => $request->query('date', $today->toDateString()),
             'from' => $request->query('from', $today->startOfMonth()->toDateString()),
             'to' => $request->query('to', $today->toDateString()),
         ], [
             'period' => ['required', Rule::in(['day', 'week', 'month', 'year', 'custom'])],
+            'shift' => ['required', Rule::in(['all', 'pagi', 'sore'])],
             'date' => ['exclude_if:period,custom', 'required', 'date_format:Y-m-d'],
             'from' => ['exclude_unless:period,custom', 'required', 'date_format:Y-m-d'],
             'to' => ['exclude_unless:period,custom', 'required', 'date_format:Y-m-d', 'after_or_equal:from'],
@@ -76,6 +96,7 @@ class OperationsController extends Controller
 
         $data = $filters->validated();
         $date = $data['date'] ?? $today->toDateString();
+        $shift = $data['shift'];
         $reference = CarbonImmutable::parse($date, 'Asia/Jakarta');
         [$start, $end] = match ($period) {
             'day' => [$date, $date],
@@ -85,18 +106,40 @@ class OperationsController extends Controller
             'custom' => [$data['from'], $data['to']],
         };
 
-        $sales = $this->salesQuery($start, $end)->join('products as p', 'p.id', '=', 'i.product_id');
+        $shiftFilter = $shift === 'all' ? null : $shift;
+        $sales = $this->salesQuery($start, $end, shift: $shiftFilter)->join('products as p', 'p.id', '=', 'i.product_id');
+        $periodStart = CarbonImmutable::parse($start, 'Asia/Jakarta')->startOfDay();
+        $periodEnd = CarbonImmutable::parse($end, 'Asia/Jakarta')->endOfDay();
+        $documents = Document::with(['items.product', 'member', 'creator'])
+            ->whereBetween('occurred_at', [$periodStart, $periodEnd])
+            ->when($shiftFilter, fn ($query) => $query->where('cashier_shift', $shiftFilter))
+            ->latest('occurred_at')->latest('id')->get();
+        $payments = ResellerPayment::with(['agreement.member', 'creator'])
+            ->whereBetween('paid_at', [$periodStart, $periodEnd])
+            ->when($shiftFilter, fn ($query) => $query->where('cashier_shift', $shiftFilter))
+            ->latest('paid_at')->latest('id')->get();
+        $transactions = $this->formatReportTransactions($documents, $payments);
+        $shiftSummary = $transactions->groupBy(fn ($row) => $row['cashier'].'|'.$row['shift'])->map(function ($rows) {
+            return [
+                'key' => $rows->first()['cashier'].'|'.$rows->first()['shift'],
+                'cashier' => $rows->first()['cashier'], 'shift' => $rows->first()['shift'],
+                'transactions' => $rows->count(),
+                'sales_value' => $rows->where('kind', 'sale')->where('cancelled', false)->sum('amount'),
+                'reseller_payments' => $rows->where('kind', 'payment')->sum('amount') - $rows->where('kind', 'refund')->sum('amount'),
+            ];
+        })->values();
 
         return Inertia::render('Report', [
             'period' => $period,
+            'shift' => $shift,
             'date' => $date,
             'dates' => ['from' => $start, 'to' => $end],
-            'channels' => $this->salesByChannel($start, $end),
+            'channels' => $this->salesByChannel($start, $end, $shiftFilter),
             'sizes' => (clone $sales)->addSelect('p.size')->groupBy('p.size')->orderBy('p.size')->get(),
             'products' => $sales->addSelect('p.id', 'p.sku', 'p.name', 'p.category', 'p.color', 'p.size')
                 ->groupBy('p.id', 'p.sku', 'p.name', 'p.category', 'p.color', 'p.size')->orderBy('p.sku')->get(),
             'resellerCount' => Member::count(),
-            'resellers' => $this->salesQuery($start, $end, includeConsignmentReturns: true)
+            'resellers' => $this->salesQuery($start, $end, includeConsignmentReturns: true, shift: $shiftFilter)
                 ->join('members as m', 'm.id', '=', 'd.member_id')
                 ->where(function (Builder $query) {
                     $query->where('d.channel', 'member')->orWhere('d.type', 'consignment_return');
@@ -105,23 +148,73 @@ class OperationsController extends Controller
                 ->selectRaw("SUM(CASE WHEN d.type = 'consignment_return' THEN i.quantity ELSE 0 END) as unsold_returned")
                 ->groupBy('m.id', 'm.name')->orderBy('m.name')->get(),
             'stock' => $this->stockByLocation(),
+            'transactions' => $transactions,
+            'shiftSummary' => $shiftSummary,
         ]);
     }
 
-    private function salesByChannel(string $start, string $end)
+    private function formatReportTransactions($documents, $payments)
     {
-        return $this->salesQuery($start, $end)->addSelect('d.channel')->groupBy('d.channel')->get();
+        $documentRows = $documents->map(function (Document $document) {
+            $quantity = (int) $document->items->sum('quantity');
+            $amount = (float) $document->items->sum(fn ($item) => $item->quantity * (float) $item->unit_price);
+            $saleTypes = ['retail_sale', 'buyout_sale', 'consignment_sale'];
+            $returnTypes = ['sale_return', 'consignment_return'];
+
+            return [
+                'key' => 'document-'.$document->id,
+                'date' => $document->occurred_at,
+                'time' => $document->created_at?->timezone('Asia/Jakarta')->format('H:i') ?? '—',
+                'number' => $document->number,
+                'type' => $document->type,
+                'party' => $document->member?->name ?? $document->customer ?? 'Pelanggan umum',
+                'items' => $document->items->map(fn ($item) => $item->product->sku.' · '.$item->product->name.' × '.$item->quantity)->join(', '),
+                'quantity' => $quantity,
+                'amount' => $amount,
+                'cashier' => $document->creator?->name ?? '—',
+                'shift' => $document->cashier_shift ?? 'Tidak tercatat',
+                'notes' => $document->notes,
+                'kind' => in_array($document->type, $saleTypes, true) ? 'sale' : (in_array($document->type, $returnTypes, true) ? 'return' : 'document'),
+                'cancelled' => $document->cancelled_at !== null,
+            ];
+        });
+        $paymentRows = $payments->map(fn (ResellerPayment $payment) => [
+            'key' => 'payment-'.$payment->id,
+            'date' => $payment->paid_at,
+            'time' => $payment->created_at?->timezone('Asia/Jakarta')->format('H:i') ?? '—',
+            'number' => 'SET-'.str_pad((string) $payment->id, 6, '0', STR_PAD_LEFT),
+            'type' => $payment->type === 'payment' ? 'reseller_payment' : 'reseller_refund',
+            'party' => $payment->agreement?->member?->name ?? 'Reseller',
+            'items' => $payment->method.' · '.$payment->notes,
+            'quantity' => 0,
+            'amount' => (float) $payment->amount,
+            'cashier' => $payment->creator?->name ?? '—',
+            'shift' => $payment->cashier_shift ?? 'Tidak tercatat',
+            'notes' => $payment->notes,
+            'kind' => $payment->type === 'payment' ? 'payment' : 'refund',
+            'cancelled' => false,
+        ]);
+
+        return $documentRows->concat($paymentRows)->sortByDesc(fn ($row) => $row['date'].' '.$row['time'])->values();
     }
 
-    private function salesQuery(string $start, string $end, bool $includeConsignmentReturns = false): Builder
+    private function salesByChannel(string $start, string $end, ?string $shift = null)
     {
+        return $this->salesQuery($start, $end, shift: $shift)->addSelect('d.channel')->groupBy('d.channel')->get();
+    }
+
+    private function salesQuery(string $start, string $end, bool $includeConsignmentReturns = false, ?string $shift = null): Builder
+    {
+        $periodStart = CarbonImmutable::parse($start, 'Asia/Jakarta')->startOfDay();
+        $periodEnd = CarbonImmutable::parse($end, 'Asia/Jakarta')->endOfDay();
         $types = ['retail_sale', 'buyout_sale', 'consignment_sale', 'sale_return'];
         if ($includeConsignmentReturns) {
             $types[] = 'consignment_return';
         }
 
         return DB::table('document_items as i')->join('documents as d', 'd.id', '=', 'i.document_id')
-            ->whereBetween('d.occurred_at', [$start, $end])
+            ->whereBetween('d.occurred_at', [$periodStart, $periodEnd])
+            ->when($shift, fn (Builder $query) => $query->where('d.cashier_shift', $shift))
             ->whereIn('d.type', $types)
             ->where('i.quantity', '>', 0)
             ->selectRaw("SUM(CASE WHEN d.type IN ('retail_sale', 'buyout_sale', 'consignment_sale') THEN i.quantity * i.unit_price ELSE 0 END) as gross, SUM(CASE WHEN d.type = 'sale_return' THEN i.quantity * i.unit_price ELSE 0 END) as returns_value, SUM(CASE WHEN d.type IN ('retail_sale', 'buyout_sale', 'consignment_sale') THEN i.quantity ELSE 0 END) as sold, SUM(CASE WHEN d.type = 'sale_return' THEN i.quantity ELSE 0 END) as returned");
@@ -327,13 +420,18 @@ class OperationsController extends Controller
     public function transactions(Request $request)
     {
         if ($request->user()->role === 'cashier') {
+            $today = CarbonImmutable::today('Asia/Jakarta')->toDateString();
+            $shift = $request->session()->get('cashier_shift');
             return Inertia::render('Cashier', [
                 'products' => Product::withSum([
                     'balances as warehouse_stock' => fn ($query) => $query->whereHas('location', fn ($location) => $location->where('type', 'warehouse')),
                 ], 'quantity')->orderBy('name')->orderBy('sku')->get(),
                 'documents' => Document::with('items.product')
-                    ->whereIn('type', InventoryService::CASHIER_TYPES)->latest('id')->limit(20)->get(),
-                'transactionDate' => now('Asia/Jakarta')->toDateString(),
+                    ->whereIn('type', InventoryService::CASHIER_TYPES)->whereDate('occurred_at', $today)
+                    ->where('created_by', $request->user()->id)->where('cashier_shift', $shift)
+                    ->latest('created_at')->limit(100)->get(),
+                'transactionDate' => $today,
+                'currentShift' => $shift,
                 'savedDocumentId' => $request->session()->get('cashier_document_id'),
             ]);
         }
@@ -371,6 +469,7 @@ class OperationsController extends Controller
             $data['reseller_agreement_id'] = ResellerAgreement::where('member_id', $data['member_id'])
                 ->where('status', 'active')->latest('id')->value('id');
         }
+        $data['cashier_shift'] = $r->user()->role === 'cashier' ? $r->session()->get('cashier_shift') : null;
         $document = $hasItems
             ? $service->postCart($data, $r->user()->id)
             : $service->post($data, $r->user()->id);

@@ -189,6 +189,7 @@ class ResellerController extends Controller
                 'occurred_at' => $data['occurred_at'], 'product_id' => (int) $data['product_id'],
                 'quantity' => (int) $data['quantity'], 'member_id' => $agreement->member_id,
                 'reseller_agreement_id' => $agreement->id,
+                'cashier_shift' => $request->user()->role === 'cashier' ? $request->session()->get('cashier_shift') : null,
                 'unit_price' => (float) $issued->unit_price,
                 'notes' => trim(($data['notes'] ?? '').match ($data['action']) {
                     'defect' => ' · Retur rijek',
@@ -350,6 +351,7 @@ class ResellerController extends Controller
             'payment_start_date.date_format' => 'Tanggal mulai setoran tidak valid.',
             'items.*.product_id.distinct' => 'SKU yang sama tidak boleh dipilih lebih dari sekali. Ganti atau hapus baris duplikat.',
         ]);
+        $data['cashier_shift'] = $request->user()->role === 'cashier' ? $request->session()->get('cashier_shift') : null;
 
         $data['payment_days'] = $data['payment_schedule_type'] === 'weekdays' ? $data['payment_days'] : null;
         $scheduledDates = $data['payment_schedule_type'] === 'dates' ? $data['payment_dates'] : [];
@@ -403,7 +405,11 @@ class ResellerController extends Controller
             : ($agreement->return_value_handling === 'refund' ? max(0, $paid - $refunded - $netValue) : 0);
         validator(['amount' => $data['amount']], ['amount' => ['lte:'.$limit]])->validate();
 
-        $payment = $agreement->payments()->create([...$data, 'created_by' => $request->user()->id]);
+        $payment = $agreement->payments()->create([
+            ...$data,
+            'created_by' => $request->user()->id,
+            'cashier_shift' => $request->user()->role === 'cashier' ? $request->session()->get('cashier_shift') : null,
+        ]);
         $agreement->synchronizeStatus();
         $snapshot = $this->accountSnapshot($agreement);
         $payment->update([

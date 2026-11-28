@@ -265,6 +265,30 @@ $border-color:#e5e9f1;
   font-size: 1.125rem;
 }
 
+.report-signatures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem;
+  margin: 2.5rem 1rem 1rem;
+  text-align: center;
+}
+
+.report-signatures > div {
+  display: grid;
+  justify-items: center;
+  gap: .35rem;
+}
+
+.report-signatures i {
+  width: 75%;
+  height: 2.5rem;
+  border-bottom: 1px solid #8493aa;
+}
+
+.report-signatures small {
+  color: #68788f;
+}
+
 @media print {
   body:has(.report-content) {
     background: white;
@@ -314,6 +338,10 @@ $border-color:#e5e9f1;
 
       .table-responsive {
         overflow: visible;
+      }
+
+      .report-signatures {
+        break-inside: avoid;
       }
 
       thead {
