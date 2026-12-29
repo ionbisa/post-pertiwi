@@ -1,20 +1,28 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {Head, Link, router, usePage} from '@inertiajs/react';
 
-const nav = [
+type NavItem = [href: string, icon: string, label: string];
+const nav: NavItem[] = [
     ['/', 'bi-grid-1x2', 'Dashboard'],
-    ['/produk', 'bi-tags', 'Produk & SKU'],
-    ['/stok', 'bi-box-seam', 'Persediaan'],
-    ['/member', 'bi-people', 'Member / reseller'],
-    ['/katalog-reseller', 'bi-journal-richtext', 'Katalog reseller'],
-    ['/reseller', 'bi-calendar2-check', 'Reseller & tempo'],
-    ['/transaksi', 'bi-receipt', 'Transaksi & retur'],
+    ['/transaksi', 'bi-cart3', 'Kasir'],
+    ['/reseller', 'bi-people', 'Member Reseller'],
+    ['/stok', 'bi-box-seam', 'Stok Prodak'],
+    ['/report', 'bi-clipboard-data', 'Laporan shift'],
+    ['/rekap-kasir', 'bi-person-lines-fill', 'Rekap kasir'],
 ];
 const roleLabels: Record<string, string> = {master_admin: 'Master Admin', admin: 'Admin', cashier: 'Kasir'};
+const reportSections: NavItem[] = [
+    ['movement', 'bi-arrow-left-right', 'Produk masuk & keluar'],
+    ['returns', 'bi-arrow-return-left', 'Produk retur'],
+    ['shifts', 'bi-clock-history', 'Laporan shift'],
+    ['sales', 'bi-graph-up-arrow', 'Performa penjualan'],
+    ['members', 'bi-people', 'Member & reseller'],
+    ['stock', 'bi-box-seam', 'Stok saat ini'],
+];
 type Shift = 'pagi' | 'sore';
 type SharedProps = {
     auth: {
-        user: {name: string; role: string};
+        user: {branch_id:number; branches:{id:number;name:string}[]; branch: string; name: string; role: string; photo_url: string | null};
         shift: Shift | null;
         shift_started_at: string | null;
         shift_end_at: string | null;
@@ -34,16 +42,22 @@ export default function Layout({title, subtitle, children}: {title: string; subt
     const {url, props} = usePage<SharedProps>();
     const {auth, flash} = props;
     const role = auth.user.role;
-    const navigation = role === 'cashier'
-        ? [['/transaksi', 'bi-cart3', 'Kasir'], ['/report', 'bi-clipboard-data', 'Laporan shift'], ...nav.filter(([href]) => href !== '/transaksi' && href !== '/produk')]
-        : [...nav, ['/report', 'bi-bar-chart-line', 'Report']];
+    useEffect(() => router.on('before', event => {
+        event.detail.visit.headers['X-Operating-Branch'] = String(auth.user.branch_id);
+    }), [auth.user.branch_id]);
+    const navigation: NavItem[] = role === 'cashier'
+        ? [...nav]
+        : [...nav.filter(([href]) => href !== '/akun' && href !== '/report'), ['/produk', 'bi-tags', 'Produk & SKU'], ['/member', 'bi-person-lines-fill', 'Member / reseller'], ['/report', 'bi-bar-chart-line', 'Report']];
+    if (['master_admin', 'admin', 'cashier'].includes(role)) navigation.push(['/pengaturan-akun', 'bi-person-gear', 'Setting Akun']);
     if (role === 'master_admin') navigation.push(['/akun', 'bi-person-gear', 'Kelola akun']);
 
     const [open, setOpen] = useState(false);
+    const [reportOpen, setReportOpen] = useState(url.split('?')[0] === '/report');
     const [now, setNow] = useState(() => new Date(auth.server_now).getTime());
     const [continuing, setContinuing] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     useEffect(() => setNow(new Date(auth.server_now).getTime()), [auth.server_now]);
+    useEffect(() => { if (url.split('?')[0] === '/report') setReportOpen(true); }, [url]);
     useEffect(() => {
         const timer = window.setInterval(() => setNow(value => value + 1000), 1000);
         return () => window.clearInterval(timer);
@@ -70,31 +84,59 @@ export default function Layout({title, subtitle, children}: {title: string; subt
         <aside className={`sidebar ${open ? 'open' : ''}`}>
             <Link href={role === 'cashier' ? '/transaksi' : '/'} className="brand">
                 <img className="brand-logo" src="/images/logo-pertiwi.png" alt=""/>
-                <span>PERTIWI<small>FASHION MANAGEMENT</small></span>
+                <span>PERTIWI POS<small>Pertiwi Fashion Point of Sale</small></span>
             </Link>
+            {role === 'master_admin' && auth.user.branches.length > 1 && <label className="text-white small d-block mt-3 px-2">
+                Cabang operasional
+                <select className="form-select form-select-sm mt-1" value={auth.user.branch_id} onChange={e=>{
+                    if(confirm('Ganti cabang operasional di semua tab akun ini? Simpan pekerjaan terlebih dahulu.')) {
+                        router.post('/cabang/aktif',{branch_id:e.target.value},{preserveState:false});
+                    }
+                }}>
+                    {auth.user.branches.map(branch=><option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+            </label>}
             <div className="nav-label">RUANG KERJA</div>
             <nav>{navigation.map(([href, icon, label]) => {
                 const className = `nav-item ${url.split('?')[0] === href ? 'active' : ''}`;
                 const contents = <><i className={`bi ${icon}`}/>{label}</>;
 
+                if (href === '/report' && role !== 'cashier') {
+                    const activeSection = new URLSearchParams(url.split('?')[1] ?? '').get('section') ?? 'movement';
+                    const reportHref = (section: string) => {
+                        const params = new URLSearchParams(url.split('?')[1] ?? '');
+                        params.set('section', section);
+                        return `/report?${params.toString()}`;
+                    };
+
+                    return <div className="nav-group" key={href}>
+                        <button type="button" className={`nav-item report-nav-toggle ${url.split('?')[0] === href ? 'active' : ''}`} aria-expanded={reportOpen} onClick={() => setReportOpen(value => !value)}>
+                            {contents}<i className={`bi report-nav-chevron ${reportOpen ? 'bi-chevron-down' : 'bi-chevron-right'}`}/>
+                        </button>
+                        {reportOpen && <div className="nav-submenu">{reportSections.map(([section, sectionIcon, sectionLabel]) => <Link key={section} href={reportHref(section)} onClick={() => setOpen(false)} className={`nav-subitem ${url.split('?')[0] === href && activeSection === section ? 'active' : ''}`}>
+                            <i className={`bi ${sectionIcon}`}/><span>{sectionLabel}</span>
+                        </Link>)}</div>}
+                    </div>;
+                }
+
                 return href === '/report' && role === 'cashier'
                     ? <a key={href} href={href} onClick={() => setOpen(false)} className={className}>{contents}</a>
                     : <Link key={href} href={href} onClick={() => setOpen(false)} className={className}>{contents}</Link>;
             })}</nav>
-            <div className="sidebar-footer"><span className="status-dot"/> Fondasi operasional v0.1<small>Gudang · Penjualan · Member</small></div>
+            <div className="sidebar-footer"><span className="status-dot"/> {auth.user.branch}<small>Gudang · Penjualan · Member</small></div>
         </aside>
         {open && <button className="sidebar-shade" aria-label="Tutup menu" onClick={() => setOpen(false)}/>}
 
         <main className="workspace">
             <header className="topbar">
                 <button className="btn btn-light d-lg-none" aria-label="Buka menu" onClick={() => setOpen(!open)}><i className="bi bi-list"/></button>
-                <span className="topbar-caption">Pertiwi Fashion <span className="mx-2 text-muted">/</span> Operasional</span>
+                <span className="topbar-caption">Pertiwi Fashion <span className="mx-2 text-muted">/</span> {auth.user.branch}</span>
                 <div className="account">
                     {role === 'cashier' && auth.shift && <span className="shift-session">
                         <strong>Shift {auth.shift === 'pagi' ? 'Pagi' : 'Sore'}{auth.shift_overtime ? ' · Lembur' : ''}</strong>
                         <small>{auth.shift === 'pagi' ? '09.00–15.00' : '15.00–22.00'} · {elapsedLabel}</small>
                     </span>}
-                    <span className="avatar">{auth.user.name.slice(0, 1)}</span><span>{auth.user.name}</span>
+                    <span className="avatar">{auth.user.photo_url ? <img src={auth.user.photo_url} alt=""/> : auth.user.name.slice(0, 1)}</span><span>{auth.user.name}</span>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => router.post('/logout')}>Keluar</button>
                 </div>
             </header>

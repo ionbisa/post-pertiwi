@@ -6,8 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class Document extends Model
 {
+    use BelongsToBranch;
+
     protected $fillable = [
-        'request_key', 'number', 'type', 'occurred_at', 'channel', 'member_id',
+        'payment_method', 'request_key', 'number', 'type', 'occurred_at', 'channel', 'member_id',
         'customer', 'customer_phone', 'customer_address', 'customer_tier', 'created_by', 'notes', 'reseller_agreement_id', 'cashier_shift',
         'reseller_total_due_snapshot', 'reseller_total_paid_snapshot', 'reseller_balance_snapshot', 'reseller_fully_settled_snapshot',
     ];

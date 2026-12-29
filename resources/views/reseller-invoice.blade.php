@@ -41,5 +41,6 @@
         <div class="note">Invoice ini mencatat nilai awal barang yang diserahterimakan dan kewajiban pembayaran saat pengambilan. Pembayaran, pengembalian produk, dan penukaran dicatat pada bukti transaksi masing-masing. Retur rijek yang diterima mengurangi kewajiban pembayaran dan tidak ditagihkan.</div>
         <div class="sign"><div>Reseller</div><div>Petugas</div></div>
     </main>
+@include('reseller-pagination')
 </body>
 </html>

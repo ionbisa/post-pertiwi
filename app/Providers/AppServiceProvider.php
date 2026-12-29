@@ -22,6 +22,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('delete-products', fn (User $user) => $user->role === 'master_admin');
+        Gate::define('manage-product-catalog', fn (User $user) => $user->role === 'master_admin');
         Gate::define('manage-accounts', fn (User $user) => $user->role === 'master_admin');
         Gate::define('manage-operations', fn (User $user) => in_array($user->role, ['master_admin', 'admin'], true));
     }

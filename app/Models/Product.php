@@ -8,6 +8,9 @@ class Product extends Model
 {
     protected $fillable = ['sku', 'category', 'supplier', 'name', 'color', 'size', 'selling_price', 'member_price', 'reseller_price', 'photo_path'];
 
+    public const CATEGORIES = ['Pajamas', 'One Set', 'Daster', 'Gamis', 'Mukenah'];
+    public const WITHOUT_SIZE = 'Tanpa ukuran';
+
     public const CUSTOMER_TIERS = ['member' => 'Member', 'reseller' => 'Reseller', 'public' => 'Umum'];
 
     public static function defaultCustomerPrices(string $category): array
@@ -31,6 +34,16 @@ class Product extends Model
     protected $hidden = ['photo_path'];
 
     protected $appends = ['photo_url'];
+
+    protected function casts(): array
+    {
+        return [
+            'selling_price' => 'decimal:2',
+            'member_price' => 'decimal:2',
+            'reseller_price' => 'decimal:2',
+            'warehouse_stock' => 'integer',
+        ];
+    }
 
     public function getPhotoUrlAttribute(): ?string
     {

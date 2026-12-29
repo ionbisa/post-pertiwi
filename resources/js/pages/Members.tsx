@@ -1,10 +1,12 @@
+import {useTablePages} from '../components/TablePagination';
 import {useRef, useState} from 'react';
 import {router, useForm} from '@inertiajs/react';
 import Layout, {Errors, Empty, useUserRole} from '../components/Layout';
 import {Field} from './Products';
 import type {Member} from '../types';
 
-export default function Members({members}: {members: Member[]}) {
+export default function Members({members, embedded = false}: {members: Member[]; embedded?: boolean}) {
+    const pages = useTablePages(members, 'Daftar member');
     const role = useUserRole();
     const canManage = role === 'master_admin' || role === 'admin';
     const [editing, setEditing] = useState<Member | null>(null);
@@ -45,8 +47,8 @@ export default function Members({members}: {members: Member[]}) {
         });
     }
 
-    return (
-        <Layout title="Member / reseller" subtitle="Satu member dapat menggunakan beli putus dan titip jual.">
+    const content = (
+        <div className="mb-4">
             <div className="row g-4">
                 <div className={canManage ? 'col-xl-8' : 'col-12'}>
                     <section className="panel">
@@ -55,7 +57,7 @@ export default function Members({members}: {members: Member[]}) {
                         {members.length === 0 ? <Empty text="Belum ada member."/> :
                             <div className="table-responsive"><table className="table">
                                 <thead><tr><th>Member</th><th>Kontak / Alamat</th><th>Skema</th><th>Keterangan</th>{canManage && <th>Aksi</th>}</tr></thead>
-                                <tbody>{members.map(member => <tr key={member.id}>
+                                <tbody>{members.map((member, index) => <tr className={pages.rowClass(index)} key={member.id}>
                                     <td className="fw-semibold">{member.name}</td>
                                     <td>{member.phone ?? '—'}<div className="small text-muted">{member.address}</div></td>
                                     <td><span className="soft-badge">Beli putus</span><br/><span className="soft-badge mt-1">Titip jual</span></td>
@@ -66,6 +68,7 @@ export default function Members({members}: {members: Member[]}) {
                                     </div></td>}
                                 </tr>)}</tbody>
                             </table></div>}
+            {pages.controls}
                     </section>
                 </div>
 
@@ -97,6 +100,8 @@ export default function Members({members}: {members: Member[]}) {
                     </form>
                 </div>}
             </div>
-        </Layout>
+        </div>
     );
+
+    return embedded ? content : <Layout title="Member Reseller" subtitle="Data member dan pengelolaan reseller.">{content}</Layout>;
 }

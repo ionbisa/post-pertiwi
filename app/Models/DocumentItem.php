@@ -10,6 +10,11 @@ class DocumentItem extends Model
 
     public $timestamps = false;
 
+    protected function casts(): array
+    {
+        return ['quantity' => 'integer', 'unit_price' => 'decimal:2'];
+    }
+
     public function document()
     {
         return $this->belongsTo(Document::class);

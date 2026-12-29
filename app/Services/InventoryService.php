@@ -23,6 +23,46 @@ class InventoryService
 
     public const TYPES = ['receipt', 'consignment', 'retail_sale', 'buyout_sale', 'consignment_sale', 'sale_return', 'consignment_return', ...self::DRAFT_TYPES];
 
+    public function adjustBalance(Product $product, StockLocation $location, int $quantity, string $notes, int $userId): void
+    {
+        DB::transaction(function () use ($product, $location, $quantity, $notes, $userId) {
+            $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+            $balance = StockBalance::firstOrCreate([
+                'product_id' => $product->id,
+                'stock_location_id' => $location->id,
+            ], ['quantity' => 0]);
+            $locked = StockBalance::whereKey($balance->id)->lockForUpdate()->firstOrFail();
+            $delta = $quantity - (int) $locked->quantity;
+            if ($delta === 0) {
+                throw ValidationException::withMessages(['quantity' => 'Jumlah baru sama dengan stok saat ini.']);
+            }
+
+            $document = Document::create([
+                'request_key' => (string) Str::uuid(),
+                'number' => 'PF-KOREKSI-'.Str::upper((string) Str::ulid()),
+                'type' => 'stock_adjustment',
+                'occurred_at' => CarbonImmutable::today('Asia/Jakarta')->toDateString(),
+                'created_by' => $userId,
+                'notes' => $notes,
+            ]);
+            $item = $document->items()->create([
+                'product_id' => $product->id,
+                'stock_location_id' => $locked->stock_location_id,
+                'quantity' => abs($delta),
+            ]);
+
+            $locked->quantity = $quantity;
+            $locked->save();
+            DB::table('stock_movements')->insert([
+                'document_item_id' => $item->id,
+                'product_id' => $product->id,
+                'stock_location_id' => $locked->stock_location_id,
+                'quantity' => $delta,
+                'created_at' => now(),
+            ]);
+        }, 3);
+    }
+
     public function createResellerAgreement(array $data, int $userId): ResellerAgreement
     {
         return DB::transaction(function () use ($data, $userId) {
@@ -54,6 +94,7 @@ class InventoryService
                 'customer_address' => $member->address,
                 'created_by' => $userId,
                 'cashier_shift' => $data['cashier_shift'] ?? null,
+                'payment_method' => ($data['type'] ?? null) === 'retail_sale' ? ($data['payment_method'] ?? null) : null,
                 'notes' => 'Pengambilan reseller · kembali paling lambat '.$data['return_due_date'],
                 'reseller_total_due_snapshot' => collect($lines)->sum(fn ($line) => (int) $line['quantity'] * (float) $products->get($line['product_id'])->reseller_price),
                 'reseller_total_paid_snapshot' => 0,
@@ -112,7 +153,7 @@ class InventoryService
             }
             if ($type === 'sale_return') {
                 $original = DocumentItem::with('document')->whereKey($data['original_item_id'] ?? null)->lockForUpdate()->first();
-                if (! $original || ! in_array($original->document->type, ['retail_sale', 'buyout_sale', 'consignment_sale']) || $original->product_id !== $product->id) {
+                if (! $original?->document || ! in_array($original->document->type, ['retail_sale', 'buyout_sale', 'consignment_sale']) || $original->product_id !== $product->id) {
                     throw ValidationException::withMessages(['original_item_id' => 'Pilih item penjualan asal dengan SKU yang sesuai.']);
                 }
                 if ($data['occurred_at'] < $original->document->occurred_at) {
@@ -133,6 +174,7 @@ class InventoryService
                 'member_id' => $member?->id, 'customer' => $type === 'sale_return' ? $original->document->customer : ($data['customer'] ?? null),
                 'reseller_agreement_id' => $data['reseller_agreement_id'] ?? null,
                 'cashier_shift' => $data['cashier_shift'] ?? null,
+                'payment_method' => ($data['type'] ?? null) === 'retail_sale' ? ($data['payment_method'] ?? null) : null,
                 'customer_phone' => $data['customer_phone'] ?? null,
                 'customer_address' => $data['customer_address'] ?? null,
                 'customer_tier' => $customerTier,
@@ -176,6 +218,7 @@ class InventoryService
                 'customer' => $data['customer'] ?? null,
                 'reseller_agreement_id' => $data['reseller_agreement_id'] ?? null,
                 'cashier_shift' => $data['cashier_shift'] ?? null,
+                'payment_method' => ($data['type'] ?? null) === 'retail_sale' ? ($data['payment_method'] ?? null) : null,
                 'customer_phone' => $data['customer_phone'] ?? null,
                 'customer_address' => $data['customer_address'] ?? null,
                 'customer_tier' => $data['customer_tier'],

@@ -43,5 +43,6 @@
         <div class="note"><b>Catatan:</b> Kartu ini adalah pegangan saldo barang reseller. Setiap setoran barang terjual dan retur harus dicatat admin melalui form pada halaman ini agar jumlah, stok, dan tagihan diperbarui.</div>
         <div class="sign"><div>Reseller</div><div>Admin / kasir</div></div>
     </main>
+@include('reseller-pagination')
 </body>
 </html>

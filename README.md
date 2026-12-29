@@ -6,7 +6,7 @@ Fondasi aplikasi operasional **tanpa Docker**: Laravel 13, Inertia 2, React 19, 
 
 - Login berbasis session, regenerasi session, pembatasan percobaan login, dan logout.
 - Akun operator penuh dibuat melalui CLI; tidak ada akun/password bawaan atau pendaftaran publik.
-- Master SKU, kategori Pajamas/One Set/Daster, konveksi, nama/motif, warna, ukuran, dan harga ritel.
+- Master SKU, kategori Pajamas/One Set/Daster/Gamis/Mukenah (tanpa ukuran), konveksi, nama/motif, warna, ukuran, dan harga ritel.
 - Master member dengan dukungan beli putus dan titip jual sekaligus.
 - Penerimaan stok, distribusi titipan, penjualan ritel, beli putus, laporan penjualan titipan.
 - Pengembalian titipan dan retur penjualan dari pembeli/reseller. Retur penjualan terhubung ke item asal, memakai harga asal, dan dibatasi jumlahnya.

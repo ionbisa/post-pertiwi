@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 class ResellerAgreement extends Model
 {
+    use BelongsToBranch;
+
     protected $fillable = [
         'request_key', 'member_id', 'created_by', 'pickup_date', 'return_due_date', 'payment_schedule_type',
         'payment_days', 'payment_dates', 'payment_day_of_month', 'payment_method',

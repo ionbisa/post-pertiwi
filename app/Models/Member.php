@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Member extends Model
 {
+    use BelongsToBranch;
+
     protected $fillable = ['name', 'phone', 'address', 'notes'];
 
     public function location()

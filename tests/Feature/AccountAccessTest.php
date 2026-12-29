@@ -33,9 +33,10 @@ class AccountAccessTest extends TestCase
         $this->assertTrue(Hash::check($account['password'], $created->password));
     }
 
-    public function test_cashier_can_submit_retail_sales_only(): void
+    public function test_cashier_with_active_shift_cannot_manage_catalog_members_or_receive_stock(): void
     {
-        $this->actingAs(User::factory()->create(['role' => 'cashier']));
+        $this->actingAs(User::factory()->create(['role' => 'cashier']))
+            ->withSession(['cashier_shift' => 'pagi']);
         $this->postJson('/produk')->assertForbidden();
         $this->postJson('/member')->assertForbidden();
         $this->postJson('/transaksi', ['type' => 'receipt'])->assertForbidden();

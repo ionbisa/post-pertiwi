@@ -8,13 +8,13 @@ export default function Login() {
 
     return (
         <main className="login-page">
-            <Head title="Masuk ke BISA POS"/>
+            <Head title="Masuk ke PERTIWI POS"/>
             <div className="login-card">
                 <section className="login-brand" aria-labelledby="login-brand-name">
                     <img className="login-logo" src="/images/logo-pertiwi.png" alt="Pertiwi Fashion"/>
                     <div className="login-brand-content">
-                        <h1 id="login-brand-name">BISA <span>POS</span></h1>
-                        <p className="login-expansion">Business Intelligence &amp; Smart Accounting Point of Sale</p>
+                        <h1 id="login-brand-name">PERTIWI <span>POS</span></h1>
+                        <p className="login-expansion">Pertiwi Fashion Point of Sale</p>
                     </div>
                 </section>
 
@@ -25,7 +25,7 @@ export default function Login() {
                         form.post('/login', {onFinish: () => form.reset('password')});
                     }}>
                         <h2 id="login-heading">Selamat datang</h2>
-                        <p className="login-intro">Masuk untuk mengakses ruang kerja BISA POS.</p>
+                        <p className="login-intro">Masuk untuk mengakses Pertiwi Fashion Point of Sale.</p>
                         <Errors errors={form.errors}/>
 
                         <label className="form-label" htmlFor="email">Email</label>

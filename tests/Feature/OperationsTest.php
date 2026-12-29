@@ -88,6 +88,7 @@ class OperationsTest extends TestCase
         $member = $this->member();
         $url = '/member/'.$member->id;
         $this->actingAs(User::factory()->create(['role' => 'cashier']))
+            ->withSession(['cashier_shift' => 'pagi'])
             ->patch($url, $data)->assertForbidden();
         $this->delete($url)->assertForbidden();
 
@@ -99,7 +100,8 @@ class OperationsTest extends TestCase
 
     public function test_duplicate_sku_is_rejected(): void
     {
-        $this->actingAs($this->owner)->post('/produk', $this->product->only('sku', 'category', 'supplier', 'name', 'color', 'size', 'selling_price'))->assertSessionHasErrors('sku');
+        $master = User::factory()->create(['role' => 'master_admin']);
+        $this->actingAs($master)->post('/produk', $this->product->only('sku', 'category', 'supplier', 'name', 'color', 'size', 'selling_price'))->assertSessionHasErrors('sku');
     }
 
     public function test_defect_return_reduces_reseller_bill_to_zero_and_prints_lunas_snapshot(): void
@@ -201,7 +203,7 @@ class OperationsTest extends TestCase
             'request_key' => (string) Str::uuid(), 'type' => 'retail_sale',
             'occurred_at' => today()->toDateString(),
             'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
-            'customer_tier' => 'public', 'channel' => 'offline',
+            'customer_tier' => 'public', 'channel' => 'offline', 'payment_method' => 'cash',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('documents', ['created_by' => $cashier->id, 'cashier_shift' => 'pagi', 'type' => 'retail_sale']);
@@ -247,7 +249,7 @@ class OperationsTest extends TestCase
         }
     }
 
-    public function test_cashier_can_review_previous_shift_transactions_and_add_a_note(): void
+    public function test_cashier_cannot_access_or_annotate_another_cashiers_transactions(): void
     {
         $this->record('receipt', 1)->assertSessionHasNoErrors();
         $morningCashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Pagi']);
@@ -255,26 +257,22 @@ class OperationsTest extends TestCase
             'request_key' => (string) Str::uuid(), 'type' => 'retail_sale',
             'occurred_at' => today()->toDateString(),
             'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
-            'customer_tier' => 'public', 'channel' => 'offline',
+            'customer_tier' => 'public', 'channel' => 'offline', 'payment_method' => 'cash',
         ])->assertRedirect()->assertSessionHasNoErrors();
         $document = Document::where('created_by', $morningCashier->id)->where('type', 'retail_sale')->sole();
 
         $afternoonCashier = User::factory()->create(['role' => 'cashier', 'name' => 'Kasir Sore']);
+        $this->flushSession();
         $this->actingAs($afternoonCashier)->withSession(['cashier_shift' => 'sore'])
             ->get('/report')->assertInertia(fn ($page) => $page->component('CashierReport')
-                ->where('shift', 'all')->where('activeShift', 'sore')->has('transactions', 1));
+                ->where('shift', 'all')->where('activeShift', 'sore')->has('transactions', 0));
         $this->post('/report/catatan-transaksi', [
             'transaction_type' => 'document', 'transaction_id' => $document->id,
             'note' => 'Pesanan sudah diperiksa bersama pelanggan.',
-        ])->assertRedirect()->assertSessionHasNoErrors();
-
-        $this->assertDatabaseHas('cashier_transaction_notes', [
-            'transaction_type' => 'document', 'transaction_id' => $document->id,
-            'created_by' => $afternoonCashier->id, 'cashier_shift' => 'sore',
-        ]);
-        $this->get('/report?shift=pagi')->assertInertia(fn ($page) => $page
-            ->where('shift', 'pagi')->where('transactions.0.reviews.0.reviewer', 'Kasir Sore')
-            ->where('transactions.0.reviews.0.shift', 'sore'));
+        ])->assertNotFound();
+        $this->get('/invoice/'.$document->id)->assertForbidden();
+        $this->delete('/transaksi/'.$document->id, ['order_revision' => 0])->assertForbidden();
+        $this->get('/report?shift=pagi')->assertInertia(fn ($page) => $page->has('transactions', 0));
     }
 
     private function createResellerAgreement(Product $product, int $quantity): ResellerAgreement
@@ -293,8 +291,32 @@ class OperationsTest extends TestCase
         ], $this->owner->id);
     }
 
+    public function test_mukenah_has_no_clothing_size_and_gamis_uses_standard_sizes(): void
+    {
+        $this->owner = User::factory()->create(["role" => "master_admin"]);
+        $data = ['category' => 'Mukenah', 'name' => 'Melati', 'sku' => 'TEST-MK', 'color' => 'Putih',
+            'supplier' => 'Citra', 'selling_price' => 150000, 'member_price' => 100000, 'reseller_price' => 120000];
+        $this->actingAs($this->owner)->post('/produk', $data)->assertSessionHasNoErrors();
+        $product = Product::where('sku', 'TEST-MK')->sole();
+        $this->assertSame('Tanpa ukuran', $product->size);
+        $this->record('receipt', 4, ['product_id' => $product->id])->assertSessionHasNoErrors();
+        $this->record('retail_sale', 1, ['product_id' => $product->id])->assertSessionHasNoErrors();
+        $this->get('/stok')->assertInertia(fn ($page) => $page
+            ->where('balances.0.product.size', 'Tanpa ukuran')->where('balances.0.quantity', 3));
+        $this->get('/')->assertInertia(fn ($page) => $page
+            ->where('salesBySize.0.label', 'Tanpa ukuran')->where('salesByCategory.0.label', 'Mukenah'));
+
+        $gamis = [...$data, 'category' => 'Gamis', 'sku' => 'TEST-GM'];
+        $this->post('/produk', $gamis)->assertSessionHasErrors('size');
+        $this->post('/produk', $gamis + ['size' => 'Big Size'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('products', ['sku' => 'TEST-GM', 'size' => 'Big Size']);
+        $this->patch('/produk/'.$product->id, $data + ['size' => 'All Size'])->assertSessionHasNoErrors();
+        $this->assertSame('Tanpa ukuran', $product->refresh()->size);
+    }
+
     public function test_product_photo_can_be_uploaded_and_viewed_by_staff(): void
     {
+        $this->owner = User::factory()->create(['role' => 'master_admin']);
         Storage::fake('local');
         $data = $this->product->only('category', 'supplier', 'name', 'color', 'size', 'selling_price');
         $data['sku'] = 'PHOTO-SKU';
@@ -310,6 +332,7 @@ class OperationsTest extends TestCase
         $product = Product::where('sku', 'PHOTO-SKU')->sole();
         Storage::disk('local')->assertExists($product->photo_path);
         $this->actingAs(User::factory()->create(['role' => 'cashier']))
+            ->withSession(['cashier_shift' => 'pagi'])
             ->get($product->photo_url)->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->app['auth']->forgetGuards();
         $this->get($product->photo_url)->assertRedirect('/login');
@@ -322,14 +345,17 @@ class OperationsTest extends TestCase
         $data['name'] = 'Motif baru';
 
         $this->actingAs(User::factory()->create(['role' => 'cashier']))
+            ->withSession(['cashier_shift' => 'pagi'])
             ->get('/stok')->assertOk();
         $this->patch($url, $data)->assertForbidden();
         $this->delete($url)->assertForbidden();
 
-        $this->actingAs($this->owner)->post($url, [...$data, '_method' => 'PATCH'])
+        $this->actingAs($this->owner)->patch($url, $data)->assertForbidden();
+        $master = User::factory()->create(['role' => 'master_admin']);
+        $this->actingAs($master)->post($url, [...$data, '_method' => 'PATCH'])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('Motif baru', $this->product->refresh()->name);
-        $this->delete($url)->assertForbidden();
+        $this->actingAs($this->owner)->delete($url)->assertForbidden();
 
         $master = User::factory()->create(['role' => 'master_admin']);
         $unused = Product::create([...$data, 'sku' => 'BELUM-DIPAKAI']);
@@ -339,6 +365,79 @@ class OperationsTest extends TestCase
         $this->record('receipt', 3)->assertSessionHasNoErrors();
         $this->actingAs($master)->delete($url)->assertSessionHasErrors('product');
         $this->assertModelExists($this->product);
+    }
+
+    public function test_admin_transaction_calendar_filters_history_without_reloading_form_options(): void
+    {
+        $this->owner = User::factory()->create(['role' => 'admin']);
+        $this->record('receipt', 3)->assertSessionHasNoErrors();
+        $previous = today()->subMonthNoOverflow()->toDateString();
+        Document::query()->update(['occurred_at' => $previous]);
+        $this->get('/transaksi')->assertInertia(fn ($page) => $page
+            ->component('Transactions')->has('documents', 0)->has('products'));
+        $this->get('/transaksi?history='.$previous, [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) \Inertia\Inertia::getVersion(),
+            'X-Inertia-Partial-Component' => 'Transactions',
+            'X-Inertia-Partial-Data' => 'historyCalendar,documents',
+        ])->assertOk()->assertJsonPath('props.historyCalendar.date', $previous)
+            ->assertJsonPath("props.historyCalendar.days.$previous", 1)
+            ->assertJsonPath('props.documents.0.items.0.quantity', 3)
+            ->assertJsonMissingPath('props.products')->assertJsonMissingPath('props.saleItems');
+    }
+
+    public function test_monthly_trend_compares_matching_dates_across_years_and_deducts_returns(): void
+    {
+        $this->travelTo(Carbon::parse('2026-01-15 10:00:00', 'Asia/Jakarta'));
+        $this->record('receipt', 20)->assertSessionHasNoErrors();
+        foreach (['2025-12-01' => 2, '2025-12-16' => 1, '2026-01-01' => 4] as $day => $qty) {
+            $this->record('retail_sale', $qty)->assertSessionHasNoErrors();
+            $sale = Document::latest('id')->first();
+            $sale->update(['occurred_at' => $day]);
+        }
+        $this->record('sale_return', 1, ['original_item_id' => $sale->items()->sole()->id, 'condition' => 'sellable'])
+            ->assertSessionHasNoErrors();
+        $price = (int) $sale->items()->sole()->unit_price;
+        $this->get('/?period=week')->assertInertia(fn ($page) => $page
+            ->has('trend.months', 13)
+            ->where('trend.months.10.net', 0)
+            ->where('trend.months.11.month', '2025-12')
+            ->where('trend.months.11.sold', 3)
+            ->where('trend.months.12.sold', 4)
+            ->where('trend.months.12.returned', 1)
+            ->where('trend.months.12.net', 3 * $price)
+            ->where('trend.previousThrough', '2025-12-15')
+            ->where('trend.previous.net', 2 * $price));
+    }
+
+    public function test_dashboard_calendar_filters_activities_independently_of_sales_period(): void
+    {
+        $this->record('receipt', 3)->assertSessionHasNoErrors();
+        $today = today()->toDateString();
+        $previous = today()->subMonthNoOverflow()->toDateString();
+        $this->get('/')->assertInertia(fn ($page) => $page
+            ->where('activityCalendar.date', $today)
+            ->where("activityCalendar.days.$today", 1)
+            ->where('recent.0.items.0.product.name', $this->product->name));
+        Document::query()->update(['occurred_at' => $previous]);
+        $this->get('/')->assertInertia(fn ($page) => $page->has('recent', 0));
+        $this->get('/?period=week&activity='.$previous)->assertInertia(fn ($page) => $page
+            ->where('period', 'week')->where("activityCalendar.days.$previous", 1)
+            ->where('recent.0.occurred_at', $previous));
+        $this->get('/?activity=2026-02-30')->assertSessionHasErrors('activity');
+    }
+
+    public function test_inventory_calendar_separates_daily_history_and_monthly_counts(): void
+    {
+        $this->record('receipt', 5)->assertSessionHasNoErrors();
+        $this->record('retail_sale', 2)->assertSessionHasNoErrors();
+        $today = today()->toDateString();
+        $this->get('/stok')->assertInertia(fn ($page) => $page
+            ->where('calendar.date', $today)->where("calendar.days.$today", 2)
+            ->has('movements', 2)->where('movements.0.quantity', -2));
+        $this->get('/stok?date='.today()->subMonthNoOverflow()->toDateString())
+            ->assertInertia(fn ($page) => $page->has('calendar.days', 0)->has('movements', 0));
+        $this->get('/stok?date=2026-02-30')->assertSessionHasErrors('date');
     }
 
     public function test_negative_stock_rolls_back_document_and_movements(): void
@@ -432,7 +531,8 @@ class OperationsTest extends TestCase
             ->where('stock.warehouse', 5));
 
         $this->get('/report?from=invalid')->assertRedirect('/report')->assertSessionHasErrors('from');
-        $this->actingAs(User::factory()->create(['role' => 'cashier']))->get($url)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'cashier']))->get($url)
+            ->assertOk()->assertInertia(fn ($page) => $page->component('CashierReport')->has('transactions', 0));
     }
 
     public function test_report_groups_sizes_and_distinguishes_reseller_returns(): void
@@ -477,7 +577,9 @@ class OperationsTest extends TestCase
         $this->product->update(['member_price' => 125000, 'reseller_price' => 140000, 'selling_price' => 185000]);
         $this->record('receipt', 5)->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->create(['role' => 'cashier']));
+        $this->withSession(['cashier_shift' => 'pagi']);
         $data = [
+            'payment_method' => 'transfer',
             'occurred_at' => today()->toDateString(),
             'product_id' => $this->product->id,
             'quantity' => 2,
@@ -512,12 +614,13 @@ class OperationsTest extends TestCase
         ]);
         $this->record('receipt', 5)->assertSessionHasNoErrors();
         $this->record('receipt', 3, ['product_id' => $second->id])->assertSessionHasNoErrors();
+        $this->withSession(['cashier_shift' => 'pagi']);
         $this->actingAs(User::factory()->create(['role' => 'cashier']));
         $sale = [
             'type' => 'retail_sale',
             'customer_tier' => 'member',
             'customer' => 'Pelanggan uji',
-            'channel' => 'offline',
+            'channel' => 'offline', 'payment_method' => 'unpaid',
             'customer_phone' => '081234567890',
             'customer_address' => 'Jalan Melati 12',
             'occurred_at' => today()->toDateString(),
@@ -551,7 +654,8 @@ class OperationsTest extends TestCase
             ->assertSee('<dt>WhatsApp</dt><dd>081234567890</dd>', false)
             ->assertSee('<dt>Alamat</dt><dd class="customer-address">Jalan Melati 12</dd>', false)
             ->assertSee('<dt>Total barang:</dt><dd>5 pcs</dd>', false)
-            ->assertSee('1342806451')->assertSee('134-00-0002575-8')->assertSee('Maya Priyadi')
+            ->assertDontSee('1342806451')->assertDontSee('QRIS')->assertDontSee('images/qris-pertiwi.jpeg')
+            ->assertSeeInOrder(['Silakan transfer ke :', 'images/invoice/mandiri.png', '134-00-0002575-8', 'Maya Priyadi'])
             ->assertDontSee('Referensi pembayaran')
             ->assertSeeInOrder(['Pembayaran', 'Tunai', 'Transfer', 'Lainnya', 'Status', 'Lunas', 'Belum lunas'])
             ->assertSee('@pertiwifashion8')->assertSee('pertiwifashion.com')
@@ -599,13 +703,17 @@ class OperationsTest extends TestCase
 
     public function test_cashier_lands_on_a_dedicated_point_of_sale_with_warehouse_stock(): void
     {
+        $this->travelTo(now('Asia/Jakarta')->setTime(10, 0));
         $this->record('receipt', 5)->assertSessionHasNoErrors();
         $member = $this->member();
         $this->record('consignment', 2, ['member_id' => $member->id])->assertSessionHasNoErrors();
         $this->post('/logout');
 
         $cashier = User::factory()->create(['role' => 'cashier']);
-        $this->post('/login', ['email' => $cashier->email, 'password' => 'password'])->assertRedirect('/transaksi');
+        $this->post('/login', ['email' => $cashier->email, 'password' => 'password'])->assertRedirect('/');
+        $this->get('/')->assertOk()->assertInertia(fn ($page) => $page->component('Dashboard'));
+        $this->get('/transaksi')->assertRedirect('/');
+        $this->post('/pilih-sift', ['shift' => 'pagi'])->assertRedirect('/transaksi')->assertSessionHasNoErrors();
         $this->get('/transaksi')->assertInertia(fn ($page) => $page
             ->component('Cashier')
             ->where('products.0.sku', $this->product->sku)
@@ -620,9 +728,10 @@ class OperationsTest extends TestCase
     {
         $this->record('receipt', 3);
         $this->record('retail_sale', 1);
-        foreach (['/', '/produk', '/member', '/stok', '/transaksi'] as $route) {
+        foreach (['/', '/produk', '/reseller', '/stok', '/transaksi'] as $route) {
             $this->get($route)->assertOk();
         }
+        $this->get('/member')->assertRedirect('/reseller');
         $id = Document::where('type', 'retail_sale')->first()->id;
         $this->get('/invoice/'.$id)->assertOk()->assertSee('125.000', false);
     }

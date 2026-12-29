@@ -1,4 +1,5 @@
-import {useForm, usePoll} from '@inertiajs/react';
+import {useTablePages} from '../components/TablePagination';
+import {Link, router, useForm, usePoll, usePage} from '@inertiajs/react';
 import Layout, {Empty, Errors} from '../components/Layout';
 import {labels, money} from '../types';
 
@@ -15,9 +16,11 @@ const dateLabel = (value: string) => new Intl.DateTimeFormat('id-ID', {
 }).format(new Date(`${value}T00:00:00+07:00`));
 const shiftLabel = (shift: string) => shift === 'pagi' ? 'Shift Pagi' : shift === 'sore' ? 'Shift Sore' : shift;
 
-export default function CashierReport({date, shift, activeShift, transactions}: {
-    date: string; shift: Shift; activeShift: 'pagi' | 'sore' | null; transactions: Transaction[];
+export default function CashierReport({date, cashierName, shift, activeShift, transactions}: {
+    date: string; cashierName: string; shift: Shift; activeShift: 'pagi' | 'sore' | null; transactions: Transaction[];
 }) {
+    const {auth} = usePage<{auth:{user:{branch:string}}}>().props;
+    const pages = useTablePages(transactions, 'Transaksi kasir');
     usePoll(15000, {only: ['transactions', 'date', 'shift', 'activeShift']}, {keepAlive: false});
     const sales = transactions.filter(row => row.kind === 'sale' && !row.cancelled)
         .reduce((sum, row) => sum + Number(row.amount), 0);
@@ -27,6 +30,10 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
 
     return <Layout title="Laporan shift" subtitle="Catatan transaksi harian untuk pemeriksaan antarshift dan tindak lanjut komplain.">
         <div className="report-content cashier-report">
+            <div className="report-controls d-flex gap-2 mb-3 flex-wrap">
+                <Link href="/rekap-kasir" className="btn btn-outline-primary">Rekap & setoran saya</Link>
+                {activeShift && <button className="btn btn-primary" onClick={()=>{if(confirm('Tutup shift sekarang? Setoran dapat diisi setelah shift ditutup.')) router.post('/shift/tutup')}}>Tutup shift</button>}
+            </div>
             <header className="section-heading report-heading">
                 <div>
                     <div className="report-print-brand d-none d-print-flex">
@@ -34,7 +41,7 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
                         <span><strong>PERTIWI FASHION</strong><small>REKAP OPERASIONAL TOKO</small></span>
                         <small className="report-internal-label">DOKUMEN INTERNAL</small>
                     </div>
-                    <h2>Laporan Transaksi · {titleShift}</h2><p>{dateLabel(date)} · WIB</p>
+                    <h2>Laporan Transaksi · {titleShift}</h2><p>{dateLabel(date)} · WIB · {auth.user.branch} · Kasir {cashierName}</p>
                 </div>
                 <button type="button" className="btn btn-outline-primary report-controls" onClick={() => window.print()}>
                     <i className="bi bi-printer me-2"/>Cetak laporan
@@ -63,7 +70,7 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
                 {transactions.length === 0 ? <Empty text="Belum ada transaksi pada pilihan shift hari ini."/> : <div className="table-responsive">
                     <table className="table cashier-transactions-table">
                         <thead><tr><th>Waktu / No. bukti</th><th>Kasir / shift</th><th>Jenis transaksi</th><th>Member / pelanggan</th><th>Produk / catatan awal</th><th className="text-end">Qty</th><th className="text-end">Nilai</th><th>Catatan pemeriksaan</th></tr></thead>
-                        <tbody>{transactions.map(row => <tr key={row.key}>
+                        <tbody>{transactions.map((row, index) => <tr className={pages.rowClass(index)} key={row.key}>
                             <td><strong>{row.time}</strong><small className="d-block text-muted">{row.number}</small></td>
                             <td>{row.cashier}<small className="d-block text-muted">{shiftLabel(row.shift)}</small></td>
                             <td>{labels[row.type] ?? (row.type === 'reseller_payment' ? 'Setoran reseller' : row.type === 'reseller_refund' ? 'Refund reseller' : row.type)}
@@ -77,9 +84,10 @@ export default function CashierReport({date, shift, activeShift, transactions}: 
                         </tr>)}</tbody>
                     </table>
                 </div>}
+            {pages.controls}
             </section>
 
-            <section className="report-signatures"><div><b>Kasir shift berjalan</b><i/><small>Nama / tanda tangan</small></div><div><b>Leader toko</b><i/><small>Pemeriksaan laporan</small></div></section>
+            <section className="report-signatures"><div><b>Kasir shift</b><i/><strong className="report-signature-name">{cashierName}</strong><small>Tanda tangan kasir</small></div><div><b>Leader toko</b><i/><small>Pemeriksaan laporan</small></div></section>
         </div>
     </Layout>;
 }

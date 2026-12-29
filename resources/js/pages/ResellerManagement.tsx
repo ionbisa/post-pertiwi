@@ -1,6 +1,8 @@
-import {useForm} from '@inertiajs/react';
+import {useTablePages} from '../components/TablePagination';
+import {useForm, usePage} from '@inertiajs/react';
 import {useState} from 'react';
 import Layout,{Empty,Errors} from '../components/Layout';
+import Members from './Members';
 import {money} from '../types';
 import type {Member,Product} from '../types';
 
@@ -13,7 +15,8 @@ const scheduleName=(agreement:Agreement)=>agreement.payment_schedule_type==='non
 const oneMonthAfter=(value:string)=>{const [year,month,day]=value.split('-').map(Number);const targetMonth=month===12?1:month+1;const targetYear=year+(month===12?1:0);const lastDay=new Date(targetYear,targetMonth,0).getDate();return `${targetYear}-${String(targetMonth).padStart(2,'0')}-${String(Math.min(day,lastDay)).padStart(2,'0')}`};
 const dateLabel=(value:string)=>new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeZone:'Asia/Jakarta'}).format(new Date(`${value.slice(0,10)}T00:00:00+07:00`));
 
-export default function ResellerManagement({agreements,members,products,today,createdAgreementId,savedPaymentId}:{agreements:Agreement[];members:Pick<Member,'id'|'name'|'phone'>[];products:(Pick<Product,'id'|'sku'|'name'|'size'|'reseller_price'> & {warehouse_stock:number})[];today:string;createdAgreementId:number|null;savedPaymentId:number|null}) {
+export default function ResellerManagement({agreements,members,products,today,createdAgreementId,savedPaymentId}:{agreements:Agreement[];members:Member[];products:(Pick<Product,'id'|'sku'|'name'|'size'|'reseller_price'> & {warehouse_stock:number})[];today:string;createdAgreementId:number|null;savedPaymentId:number|null}) {
+    const pages = useTablePages(agreements, 'Pengambilan reseller');
     const initial:AgreementForm={request_key:crypto.randomUUID(),member_mode:'existing',member_id:'',member_name:'',member_phone:'',member_address:'',pickup_date:today,return_due_date:today,payment_schedule_type:'none',payment_start_date:today,payment_days:[],payment_dates:[''],payment_day_of_month:'1',payment_method:'transfer',return_value_handling:'agreement',notes:'',items:[{product_id:'',quantity:'1'}]};
     const form=useForm<AgreementForm>(initial);
     const [showForm,setShowForm]=useState(false);
@@ -21,7 +24,8 @@ export default function ResellerManagement({agreements,members,products,today,cr
     const setItem=(index:number,values:Partial<ItemLine>)=>{if(values.product_id&&form.data.items.some((item,i)=>i!==index&&String(item.product_id)===String(values.product_id))){form.setError('items','SKU yang sama sudah dipilih pada baris lain.');return}form.clearErrors();form.setData('items',form.data.items.map((item,i)=>i===index?{...item,...values}:item))};
     const duplicateItems=form.data.items.some((item,index)=>form.data.items.some((other,otherIndex)=>otherIndex!==index&&String(item.product_id)!==''&&String(item.product_id)===String(other.product_id)));
 
-    return <Layout title="Reseller & tempo" subtitle="Catat pengambilan, pantau setoran, dan lihat jadwal retur reseller.">
+    return <Layout title="Member Reseller" subtitle="Data member, katalog, pengambilan titipan, retur, dan jadwal setoran.">
+        <Members members={members} embedded/>
         <div className="d-flex flex-wrap gap-2 justify-content-end mb-3"><a className="btn btn-outline-primary" href="/katalog-reseller" target="_blank"><i className="bi bi-printer me-2"/>Cetak katalog reseller</a><button className="btn btn-primary" onClick={()=>setShowForm(!showForm)}>{showForm?'Tutup form':'Catat pengambilan reseller'}</button></div>
         {createdAgreementId&&<div className="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2"><span>Pengambilan berhasil dicatat. Invoice dan kartu stok siap dicetak.</span><span className="d-flex gap-2"><a className="btn btn-sm btn-outline-success" href={`/reseller/${createdAgreementId}/invoice`} target="_blank">Buka invoice</a><a className="btn btn-sm btn-success" href={`/reseller/${createdAgreementId}/kartu-stok`} target="_blank">Cetak kartu stok</a></span></div>}
         {savedPaymentId&&<div className="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2"><span>Setoran berhasil dicatat.</span><a className="btn btn-sm btn-success" href={`/reseller/${agreements.find(a=>a.payments.some(p=>p.id===savedPaymentId))?.id}/bukti-setoran/${savedPaymentId}`} target="_blank">Cetak bukti setoran</a></div>}
@@ -55,7 +59,7 @@ export default function ResellerManagement({agreements,members,products,today,cr
             <button className="btn btn-primary mt-3" disabled={form.processing||duplicateItems}>{form.processing?'Menyimpan…':'Simpan kesepakatan & catat barang keluar'}</button>
         </form>}
         <section className="panel"><div className="panel-heading"><div><h2>Daftar pengambilan dan tempo</h2><p className="small text-muted mt-1 mb-0">Pengingat setoran dihitung dari penjualan titipan yang sudah dibukukan.</p></div></div>
-            {agreements.length===0?<Empty text="Belum ada pengambilan reseller."/>:<div className="table-responsive"><table className="table"><thead><tr><th>Reseller / kontak</th><th>Diambil / retur</th><th>SKU / qty awal</th><th>Terjual / kembali / sisa</th><th>Jadwal setoran</th><th>Dokumen</th><th>Setoran</th><th>Catat</th></tr></thead><tbody>{agreements.map(agreement=><tr key={agreement.id}>
+            {agreements.length===0?<Empty text="Belum ada pengambilan reseller."/>:<div className="table-responsive"><table className="table"><thead><tr><th>Reseller / kontak</th><th>Diambil / retur</th><th>SKU / qty awal</th><th>Terjual / kembali / sisa</th><th>Jadwal setoran</th><th>Dokumen</th><th>Setoran</th><th>Catat</th></tr></thead><tbody>{agreements.map((agreement, index) => <tr className={pages.rowClass(index)} key={agreement.id}>
                 <td><strong>{agreement.member.name}</strong><small className="d-block text-muted">{agreement.member.phone??'—'}</small><span className={`soft-badge mt-1 ${agreement.status==='completed'?'':'warning'}`}>{agreement.status==='completed'?'Selesai':'Aktif'}</span></td>
                 <td>{dateLabel(agreement.pickup_date)}<small className={`d-block ${agreement.return_overdue?'text-danger fw-semibold':'text-muted'}`}>{agreement.remaining_quantity===0?'Retur selesai':'Retur'}: {dateLabel(agreement.return_due_date)}</small></td>
                 <td>{agreement.items.map(item=><small className="d-block" key={item.sku}>{item.sku} · {item.size}: {item.quantity} pcs</small>)}</td>
@@ -65,19 +69,27 @@ export default function ResellerManagement({agreements,members,products,today,cr
                 <td>{money(agreement.contract_value)}<small className="d-block text-muted">Retur: −{money(agreement.returned_value)}</small><small className="d-block text-muted">Dibayar: {money(agreement.paid_amount)}{agreement.refunded_amount>0?` · Refund ${money(agreement.refunded_amount)}`:''}</small><strong className="d-block">Sisa: {money(agreement.amount_due)}</strong>{agreement.credit_balance>0&&<small className="d-block text-primary">Saldo kredit: {money(agreement.credit_balance)}</small>}{agreement.refundable_amount>0&&<small className="d-block text-warning">Refund tersedia: {money(agreement.refundable_amount)}</small>}</td>
                 <td>{agreement.amount_due>0||agreement.refundable_amount>0?<PaymentEntry agreement={agreement} today={today}/>:<span className="soft-badge">Belum ada tagihan</span>}</td>
             </tr>)}</tbody></table></div>}
+            {pages.controls}
         </section>
     </Layout>;
 }
 
 function PaymentEntry({agreement,today}:{agreement:Agreement;today:string}) {
-    const form=useForm({type:(agreement.amount_due>0?'payment':'refund') as 'payment'|'refund',paid_at:today,amount:'',method:agreement.payment_method??'transfer',notes:''});
+    const form=useForm({type:(agreement.amount_due>0?'payment':'refund') as 'payment'|'refund',paid_at:today,amount:'',method:agreement.payment_method??'transfer',notes:'',proof:null as File|null});
+    const {auth}=usePage<{auth:{user:{role:string}}}>().props;
+    const proofRequired=auth.user.role==='cashier'&&form.data.type==='payment';
     const [open,setOpen]=useState(false);
     const maxAmount=form.data.type==='payment'?agreement.amount_due:agreement.refundable_amount;
-    return <div className="reseller-payment"><button className="btn btn-sm btn-outline-primary" type="button" onClick={()=>setOpen(!open)}>{open?'Tutup':agreement.amount_due>0?'Catat setoran':'Catat refund'}</button>{open&&<form className="mt-2" onSubmit={event=>{event.preventDefault();form.post(`/reseller/${agreement.id}/pembayaran`,{preserveScroll:true,onSuccess:()=>{form.reset();form.setData('paid_at',today);setOpen(false)}})}}>
+    return <div className="reseller-payment"><button className="btn btn-sm btn-outline-primary" type="button" onClick={()=>setOpen(!open)}>{open?'Tutup':agreement.amount_due>0?'Catat setoran':'Catat refund'}</button>{open&&<form className="mt-2" onSubmit={event=>{event.preventDefault();form.post(`/reseller/${agreement.id}/pembayaran`,{forceFormData:true,preserveScroll:true,onSuccess:()=>{form.reset();form.setData('paid_at',today);setOpen(false)}})}}>
         <Errors errors={form.errors}/><label className="form-label w-100">Tanggal<input className="form-control form-control-sm mt-1" type="date" max={today} required value={form.data.paid_at} onChange={event=>form.setData('paid_at',event.target.value)}/></label>
         {agreement.amount_due>0&&agreement.refundable_amount>0&&<label className="form-label w-100">Jenis pencatatan<select className="form-select form-select-sm mt-1" value={form.data.type} onChange={event=>{form.setData('type',event.target.value as 'payment'|'refund');form.setData('amount','')}}><option value="payment">Setoran masuk</option><option value="refund">Refund ke reseller</option></select></label>}
         <label className="form-label w-100">{form.data.type==='payment'?'Jumlah setoran':'Jumlah refund'}<input className="form-control form-control-sm mt-1" type="number" min="1" max={maxAmount} step="1" required value={form.data.amount} onChange={event=>form.setData('amount',event.target.value)}/></label>
         <label className="form-label w-100">Metode<select className="form-select form-select-sm mt-1" value={form.data.method} onChange={event=>form.setData('method',event.target.value)}><option value="cash">Tunai</option><option value="transfer">Transfer</option><option value="other">Lainnya</option></select></label>
+        <label className="form-label w-100">Bukti pembayaran {proofRequired?'(wajib)':'(opsional)'}
+            <input className="form-control form-control-sm mt-1" type="file" accept="image/jpeg,image/png,image/webp" required={proofRequired} disabled={form.processing} onChange={event=>form.setData('proof',event.target.files?.[0]??null)}/>
+            <small className="text-muted">Foto bukti serah terima tunai atau bukti transfer. JPG, PNG, atau WebP, maksimal 5 MB. Lampiran ikut dicetak pada bukti setoran.</small>
+        </label>
+        {form.progress&&<p className="small text-muted" role="status">Mengunggah bukti: {form.progress.percentage}%</p>}
         <button className="btn btn-sm btn-primary" disabled={form.processing}>{form.processing?'Menyimpan…':form.data.type==='payment'?'Simpan setoran':'Simpan refund'}</button>
     </form>}</div>;
 }

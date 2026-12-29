@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {router, useForm, usePoll} from '@inertiajs/react';
 import Layout, {Empty, Errors} from '../components/Layout';
+import TablePagination, {usePagination} from '../components/TablePagination';
 import {customerTiers, labels, money, productPrice, type CustomerTier, type Doc, type Product} from '../types';
 
 const modes = {
@@ -98,6 +99,7 @@ export default function Cashier({products, documents, transactionDate, currentSh
         customer_phone: '',
         customer_address: '',
         channel: 'offline',
+        payment_method: '',
         occurred_at: transactionDate,
         notes: '',
     });
@@ -106,6 +108,7 @@ export default function Cashier({products, documents, transactionDate, currentSh
     const search = query.trim().toLowerCase();
     const visible = products.filter(product => (!category || product.category === category) &&
         `${product.name} ${product.sku} ${product.color} ${product.size} ${product.category}`.toLowerCase().includes(search));
+    const {rows: catalogProducts, pagination: catalogPagination} = usePagination(visible, 20);
     const isSale = form.data.type === 'retail_sale';
     const cartById = new Map(form.data.items.map(item => [item.product_id, item]));
     const lines = form.data.items.map(item => {
@@ -181,16 +184,22 @@ export default function Cashier({products, documents, transactionDate, currentSh
                     <div className="pos-search">
                         <i className="bi bi-search" aria-hidden="true"/>
                         <input type="search" className="form-control" aria-label="Cari produk"
-                            placeholder="Cari nama, SKU, warna, atau ukuran" value={query} onChange={event => setQuery(event.target.value)}/>
+                            placeholder="Cari nama, SKU, warna, atau ukuran" value={query} onChange={event => {
+                                setQuery(event.target.value);
+                                catalogPagination.setPage(1);
+                            }}/>
                     </div>
                     <div className="pos-categories" role="group" aria-label="Kategori produk">
                         {['', ...categories].map(value => <button key={value} type="button" aria-pressed={value === category}
                             className={`btn btn-sm ${value === category ? 'btn-primary' : 'btn-outline-secondary'}`}
-                            onClick={() => setCategory(value)}>{value || 'Semua produk'}</button>)}
+                            onClick={() => {
+                                setCategory(value);
+                                catalogPagination.setPage(1);
+                            }}>{value || 'Semua produk'}</button>)}
                     </div>
                     {visible.length === 0 ? <Empty text="Produk yang dicari belum ditemukan."/> :
                         <div className="pos-products">
-                            {visible.map(product => {
+                            {catalogProducts.map(product => {
                                 const inCart = cartById.get(product.id);
                                 const limit = quantityLimit(product, isSale);
                                 const unavailable = limit < 1 || Number(inCart?.quantity ?? 0) >= limit ||
@@ -215,6 +224,7 @@ export default function Cashier({products, documents, transactionDate, currentSh
                                 </button>;
                             })}
                         </div>}
+                    <TablePagination {...catalogPagination} label="Halaman katalog kasir" unit="produk"/>
                 </section>
 
                 <form id="keranjang" className="panel pos-checkout" onSubmit={event => {
@@ -223,7 +233,7 @@ export default function Cashier({products, documents, transactionDate, currentSh
                     form.post('/transaksi', {preserveScroll: true, onSuccess: () => {
                         form.setData(data => ({
                             ...data, request_key: crypto.randomUUID(), items: [],
-                            customer: '', customer_phone: '', customer_address: '', customer_tier: '', notes: '',
+                            customer: '', customer_phone: '', customer_address: '', customer_tier: '', notes: '', payment_method: '',
                         }));
                     }});
                 }}>
@@ -255,6 +265,13 @@ export default function Cashier({products, documents, transactionDate, currentSh
                                 {channels.map(channel => <option key={channel} value={channel}>{labels[channel]}</option>)}
                             </select>
                         </label>
+                        {isSale && <label className="form-label d-block mb-3">Pembayaran
+                            <select required className="form-select mt-1" value={form.data.payment_method} onChange={e=>form.setData('payment_method',e.target.value)}>
+                                <option value="">Pilih pembayaran</option><option value="cash">Tunai</option><option value="transfer">Transfer</option>
+                                <option value="other">Nontunai lainnya</option><option value="unpaid">Belum lunas</option>
+                            </select>
+                            <small className="text-muted">Hanya pembayaran tunai yang masuk setoran kas.</small>
+                        </label>}
                         <div className="pos-selection">
                             {lines.length === 0 ? <div className="text-muted">Pilih produk atau motif dari katalog.</div> :
                                 <ul className="pos-cart-lines list-unstyled mb-0">

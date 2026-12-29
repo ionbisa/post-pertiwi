@@ -1,3 +1,4 @@
+import Registers from './pages/Registers';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {createInertiaApp} from '@inertiajs/react';
@@ -13,5 +14,7 @@ import Cashier from './pages/Cashier';
 import CashierReport from './pages/CashierReport';
 import ResellerCatalog from './pages/ResellerCatalog';
 import ResellerManagement from './pages/ResellerManagement';
-const pages={Cashier,Report,CashierReport,Dashboard,Products,Members,Inventory,Transactions,Login,ResellerCatalog,ResellerManagement};
+import Accounts from './pages/Accounts';
+import Profile from './pages/Profile';
+const pages={Registers,Cashier,Report,CashierReport,Dashboard,Products,Members,Inventory,Transactions,Login,ResellerCatalog,ResellerManagement,Accounts,Profile};
 createInertiaApp({title:title=>`${title} · Pertiwi Fashion`,resolve:name=>pages[name as keyof typeof pages],setup({el,App,props}){createRoot(el).render(<App {...props}/>);},progress:{color:'#cda557'}});

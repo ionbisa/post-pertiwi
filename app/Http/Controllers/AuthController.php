@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Services\RegisterService;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -53,6 +54,11 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['shift' => $message]);
         }
 
+        if ($request->session()->has('cashier_shift') && $request->session()->get('cashier_shift') !== $data['shift']) {
+            throw ValidationException::withMessages(['shift' => 'Anda sudah memiliki shift aktif. Tutup shift saat ini sebelum memilih shift lain.']);
+        }
+
+        RegisterService::start($request, $data['shift']);
         $request->session()->put('cashier_shift', $data['shift']);
         $request->session()->put('cashier_shift_started_at', $now->toIso8601String());
         $request->session()->put('cashier_shift_end_at', $this->nextShiftEnd($data['shift'], $now)->toIso8601String());
@@ -76,6 +82,7 @@ class AuthController extends Controller
         $end = CarbonImmutable::parse($endAt)->setTimezone('Asia/Jakarta');
         abort_unless($now->greaterThanOrEqualTo($end), 422, 'Pilihan pergantian shift belum tersedia.');
         if ($data['action'] === 'overtime') {
+            RegisterService::active($request)->update(['overtime' => true]);
             $request->session()->put('cashier_shift_notice_handled_for', $endAt);
             $request->session()->put('cashier_shift_overtime', true);
             $request->session()->put('cashier_shift_end_at', $this->nextCoverageEnd($currentShift, $now)->toIso8601String());
@@ -88,6 +95,7 @@ class AuthController extends Controller
             'replacement_shift' => [Rule::notIn([$currentShift])],
         ], ['replacement_shift.not_in' => 'Pilih shift yang berbeda untuk menggantikan rekan kerja.'])->validate();
 
+        RegisterService::start($request, $replacementShift, true);
         $request->session()->put('cashier_shift_notice_handled_for', $endAt);
         $request->session()->put('cashier_shift', $replacementShift);
         $request->session()->put('cashier_shift_started_at', $now->toIso8601String());
@@ -100,17 +108,22 @@ class AuthController extends Controller
     public function closeShift(Request $request)
     {
         abort_unless($request->user()->role === 'cashier', 403);
+        RegisterService::finish($request);
         $request->session()->forget([
             'cashier_shift', 'cashier_shift_started_at', 'cashier_shift_end_at',
             'cashier_shift_overtime', 'cashier_shift_notice_handled_for',
         ]);
         $request->session()->put('cashier_shift_closed', true);
 
-        return redirect('/report')->with('success', 'Shift ditutup. Laporan hari ini tetap dapat dibuka dan dicetak.');
+        return redirect('/report')->with('success', 'Shift ditutup. Lengkapi setoran tunai di menu Rekap kasir.');
     }
 
     public function destroy(Request $request)
     {
+        if ($request->user()?->role === 'cashier') {
+            RegisterService::finish($request);
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

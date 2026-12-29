@@ -13,6 +13,7 @@ use App\Services\InventoryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -22,7 +23,11 @@ class ResellerController extends Controller
     public function catalog()
     {
         return Inertia::render('ResellerCatalog', [
-            'products' => Product::orderBy('category')->orderBy('name')->orderBy('size')->get(),
+            'products' => Product::withSum([
+                'balances as warehouse_stock' => fn ($query) => $query->whereHas('location', fn ($location) => $location->where('type', 'warehouse')),
+            ], 'quantity')
+                ->orderByRaw("CASE category WHEN 'Pajamas' THEN 1 WHEN 'One Set' THEN 2 WHEN 'Daster' THEN 3 WHEN 'Gamis' THEN 4 WHEN 'Mukenah' THEN 5 ELSE 6 END")
+                ->orderBy('sku')->get(),
         ]);
     }
 
@@ -105,7 +110,7 @@ class ResellerController extends Controller
 
         return Inertia::render('ResellerManagement', [
             'agreements' => $agreements,
-            'members' => Member::orderBy('name')->get(['id', 'name', 'phone']),
+            'members' => Member::with('location')->orderBy('name')->get(),
             'products' => Product::orderBy('name')->orderBy('size')->get(['id', 'sku', 'name', 'size', 'reseller_price'])
                 ->map(fn (Product $product) => [...$product->toArray(), 'warehouse_stock' => (int) ($warehouseStock[$product->id] ?? 0)]),
             'today' => $today->toDateString(),
@@ -154,7 +159,7 @@ class ResellerController extends Controller
                 $query->whereIn('type', ['consignment_sale', 'consignment_return'])
                     ->orWhere(fn ($query) => $query->where('type', 'consignment')->where('notes', 'like', 'Pengganti retur%'));
             })
-                ->with('items.product')->latest('id')->limit(30)->get(),
+                ->with('items.product')->latest('id')->get(),
         ]);
     }
 
@@ -268,6 +273,19 @@ class ResellerController extends Controller
             'fully_settled' => (bool) $payment->fully_settled_snapshot,
         ];
         return view('reseller-payment-receipt', ['agreement' => $agreement->load('member'), 'payment' => $payment, 'snapshot' => $snapshot]);
+    }
+
+    public function paymentProof(ResellerAgreement $agreement, ResellerPayment $payment)
+    {
+        abort_unless((int) $payment->reseller_agreement_id === (int) $agreement->id, 404);
+        $disk = Storage::disk('local');
+        abort_unless($payment->proof_path && $disk->exists($payment->proof_path), 404);
+
+        return response()->file($disk->path($payment->proof_path), [
+            'Content-Type' => $disk->mimeType($payment->proof_path),
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     private function accountSnapshot(ResellerAgreement $agreement): array
@@ -390,34 +408,63 @@ class ResellerController extends Controller
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
             'method' => ['required', Rule::in(['cash', 'transfer', 'other'])],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'proof' => [Rule::requiredIf($request->user()->role === 'cashier' && $request->input('type') === 'payment'), 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:max_width=10000,max_height=10000'],
+        ], [
+            'proof.required' => 'Bukti pembayaran wajib diunggah untuk setoran tunai maupun transfer.',
+            'proof.image' => 'Bukti pembayaran harus berupa foto atau gambar.',
+            'proof.mimes' => 'Gunakan gambar JPG, PNG, atau WebP.',
+            'proof.max' => 'Ukuran bukti pembayaran maksimal 5 MB.',
         ]);
-        $gross = (float) $agreement->items()->selectRaw('COALESCE(SUM(quantity * unit_price), 0) as total')->value('total');
-        $returned = DB::table('documents as d')->join('document_items as i', 'i.document_id', '=', 'd.id')
-            ->join('reseller_agreement_items as ai', function ($join) use ($agreement) {
-                $join->on('ai.product_id', '=', 'i.product_id')->where('ai.reseller_agreement_id', '=', $agreement->id);
-            })->where('d.reseller_agreement_id', $agreement->id)->where('d.type', 'consignment_return')
-            ->selectRaw('COALESCE(SUM(i.quantity * ai.unit_price), 0) as total')->value('total');
-        $paid = (float) $agreement->payments()->where('type', 'payment')->sum('amount');
-        $refunded = (float) $agreement->payments()->where('type', 'refund')->sum('amount');
-        $netValue = max(0, $gross - (float) $returned);
-        $limit = $data['type'] === 'payment'
-            ? max(0, $netValue - $paid + $refunded)
-            : ($agreement->return_value_handling === 'refund' ? max(0, $paid - $refunded - $netValue) : 0);
-        validator(['amount' => $data['amount']], ['amount' => ['lte:'.$limit]])->validate();
+        unset($data['proof']);
+        $proofPath = null;
+        try {
+            $payment = DB::transaction(function () use ($request, $agreement, $data, &$proofPath) {
+                $agreement = ResellerAgreement::query()->lockForUpdate()->findOrFail($agreement->id);
+                abort_unless($agreement->status === 'active', 422);
+                $gross = (float) $agreement->items()->selectRaw('COALESCE(SUM(quantity * unit_price), 0) as total')->value('total');
+                $returned = DB::table('documents as d')->join('document_items as i', 'i.document_id', '=', 'd.id')
+                    ->join('reseller_agreement_items as ai', function ($join) use ($agreement) {
+                        $join->on('ai.product_id', '=', 'i.product_id')->where('ai.reseller_agreement_id', '=', $agreement->id);
+                    })->where('d.reseller_agreement_id', $agreement->id)->where('d.type', 'consignment_return')
+                    ->selectRaw('COALESCE(SUM(i.quantity * ai.unit_price), 0) as total')->value('total');
+                $paid = (float) $agreement->payments()->where('type', 'payment')->sum('amount');
+                $refunded = (float) $agreement->payments()->where('type', 'refund')->sum('amount');
+                $netValue = max(0, $gross - (float) $returned);
+                $limit = $data['type'] === 'payment'
+                    ? max(0, $netValue - $paid + $refunded)
+                    : ($agreement->return_value_handling === 'refund' ? max(0, $paid - $refunded - $netValue) : 0);
+                validator(['amount' => $data['amount']], ['amount' => ['lte:'.$limit]])->validate();
 
-        $payment = $agreement->payments()->create([
-            ...$data,
-            'created_by' => $request->user()->id,
-            'cashier_shift' => $request->user()->role === 'cashier' ? $request->session()->get('cashier_shift') : null,
-        ]);
-        $agreement->synchronizeStatus();
-        $snapshot = $this->accountSnapshot($agreement);
-        $payment->update([
-            'total_due_snapshot' => $snapshot['total_due'],
-            'total_paid_snapshot' => $snapshot['total_paid'],
-            'balance_snapshot' => $snapshot['balance'],
-            'fully_settled_snapshot' => $snapshot['fully_settled'],
-        ]);
+                if ($request->hasFile('proof')) {
+                    $proofPath = $request->file('proof')->store('reseller-payment-proofs/'.$agreement->id, 'local');
+                    if (! $proofPath) {
+                        throw ValidationException::withMessages(['proof' => 'Bukti pembayaran gagal disimpan. Silakan coba lagi.']);
+                    }
+                    $data['proof_path'] = $proofPath;
+                }
+
+                $payment = $agreement->payments()->create([
+                    ...$data,
+                    'created_by' => $request->user()->id,
+                    'cashier_shift' => $request->user()->role === 'cashier' ? $request->session()->get('cashier_shift') : null,
+                ]);
+                $agreement->synchronizeStatus();
+                $snapshot = $this->accountSnapshot($agreement);
+                $payment->update([
+                    'total_due_snapshot' => $snapshot['total_due'],
+                    'total_paid_snapshot' => $snapshot['total_paid'],
+                    'balance_snapshot' => $snapshot['balance'],
+                    'fully_settled_snapshot' => $snapshot['fully_settled'],
+                ]);
+
+                return $payment;
+            });
+        } catch (\Throwable $exception) {
+            if ($proofPath) {
+                Storage::disk('local')->delete($proofPath);
+            }
+            throw $exception;
+        }
 
         return back()->with('success', $data['type'] === 'payment' ? 'Setoran reseller berhasil dicatat.' : 'Pengembalian dana reseller berhasil dicatat.')
             ->with('saved_payment_id', $payment->id);

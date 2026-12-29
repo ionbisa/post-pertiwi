@@ -25,7 +25,6 @@
         .logo { display: block; width: 29mm; max-width: 100%; height: auto; }
         .brand { text-align: center; padding-top: 5px; }
         .brand strong { display: block; color: var(--gold); font-size: 19px; }
-        .brand small { font-size: 12px; }
         .document-heading { text-align: right; }
         .document-heading h1 { margin: 0 0 10px; color: var(--blue); font-size: 25px; line-height: 1.1; text-transform: uppercase; }
         .status { display: inline-block; padding: 5px 8px; background: var(--cream); color: #754f14; font-size: 11px; font-weight: bold; }
@@ -48,6 +47,9 @@
         .notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
         .payment-note { margin: 10px 0 0; color: #4c5d77; font-size: 12px; }
         .payment-options { margin: 14px 0 0; padding: 0; border: 0; font-size: 12px; }
+        .payment-options:has([name="payment-method"]:checked:not([value="transfer"])) .bank-info,
+        .payment-options:has([name="payment-method"]:checked:not([value])) .payment-note,
+        .payment-options:has([name="payment-status"]:first-child:checked[value="paid"]) .payment-note { display: none; }
         .payment-options legend { padding: 0; margin-bottom: 5px; color: var(--blue); font-weight: bold; }
         .payment-options fieldset { margin: 8px 0 0; padding: 0; border: 0; }
         .payment-options label { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; white-space: nowrap; cursor: pointer; }
@@ -99,7 +101,7 @@
     <main class="sheet">
         <header class="invoice-header">
             <img class="logo" src="{{ asset('images/logo-pertiwi.png') }}" alt="Logo Pertiwi Fashion" width="1484" height="1060">
-            <div class="brand"><strong>PERTIWI FASHION</strong><small>Pajamas / One Set / Daster</small></div>
+            <div class="brand"><strong>PERTIWI FASHION</strong></div>
             <div class="document-heading">
                 <h1>{{ $isDraft ? $title : 'Invoice' }}</h1>
                 @if($document->cancelled_at)
@@ -176,24 +178,26 @@
                     <p class="notes">{{ $document->notes }}</p>
                 @endif
                 @if($isCashierInvoice)
-                    <dl>
-                        <div class="detail-row"><dt>Metode pembayaran</dt><dd>Transfer Bank</dd></div>
-                        <div class="detail-row"><dt>Bank / e-wallet</dt><dd>BCA - Bank Central Asia Tbk - 1342806451</dd></div>
-                        <div class="detail-row"><dt>Bank / e-wallet</dt><dd>Bank Mandiri - 134-00-0002575-8</dd></div>
-                        <div class="detail-row"><dt>Nama pemilik rekening</dt><dd>Maya Priyadi</dd></div>
-                    </dl>
                     <div class="payment-options">
                         <fieldset>
                             <legend>Pembayaran</legend>
-                            <label><input type="radio" name="payment-method"> Tunai</label>
-                            <label><input type="radio" name="payment-method"> Transfer</label>
-                            <label><input type="radio" name="payment-method"> Lainnya</label>
+                            <label><input type="radio" name="payment-method" @checked($document->payment_method === 'cash')> Tunai</label>
+                            <label><input type="radio" name="payment-method" value="transfer" @checked(in_array($document->payment_method, [null, 'transfer', 'unpaid']))> Transfer</label>
+                            <label><input type="radio" name="payment-method" @checked($document->payment_method === 'other')> Lainnya</label>
                         </fieldset>
                         <fieldset>
                             <legend>Status</legend>
-                            <label><input type="radio" name="payment-status"> Lunas</label>
-                            <label><input type="radio" name="payment-status"> Belum lunas</label>
+                            <label><input type="radio" name="payment-status" value="paid" @checked(in_array($document->payment_method, ['cash','transfer','other']))> Lunas</label>
+                            <label><input type="radio" name="payment-status" @checked($document->payment_method === 'unpaid')> Belum lunas</label>
                         </fieldset>
+                        <div class="bank-info">
+                            <p>Silakan transfer ke :</p>
+                            <strong>
+                                <img src="{{ asset('images/invoice/mandiri.png') }}" alt="Bank Mandiri" width="82" height="24" style="vertical-align: baseline">
+                                : 134-00-0002575-8<br>
+                                Maya Priyadi
+                            </strong>
+                        </div>
                     </div>
                 @else
                     <p class="payment-note">
@@ -218,8 +222,9 @@
                     <dt>Total</dt><dd>{{ $formatRupiah($subtotal) }}</dd>
                 </div>
                 @if($isCashierInvoice)
-                    <div class="detail-row"><dt>Jumlah dibayar</dt><dd>Rp0</dd></div>
-                    <div class="detail-row balance-due"><dt>Sisa tagihan</dt><dd>{{ $formatRupiah($subtotal) }}</dd></div>
+                    @php($settled = in_array($document->payment_method, ['cash', 'transfer', 'other']))
+                    <div class="detail-row"><dt>Jumlah dibayar</dt><dd>{{ $formatRupiah($settled ? $subtotal : 0) }}</dd></div>
+                    <div class="detail-row balance-due"><dt>Sisa tagihan</dt><dd>{{ $formatRupiah($settled ? 0 : $subtotal) }}</dd></div>
                 @endif
             </dl>
         </div>
