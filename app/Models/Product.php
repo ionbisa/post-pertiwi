@@ -33,7 +33,7 @@ class Product extends Model
 
     protected $hidden = ['photo_path'];
 
-    protected $appends = ['photo_url'];
+    protected $appends = ['photo_url', 'thumbnail_url'];
 
     protected function casts(): array
     {
@@ -47,7 +47,12 @@ class Product extends Model
 
     public function getPhotoUrlAttribute(): ?string
     {
-        return $this->photo_path ? route('products.photo', $this, false) : null;
+        return $this->photo_path ? route('products.photo', ['product' => $this, 'v' => hash('sha256', $this->photo_path)], false) : null;
+    }
+
+    public function getThumbnailUrlAttribute(): ?string
+    {
+        return $this->photo_url ? $this->photo_url.'&thumbnail=1' : null;
     }
 
     public function balances()

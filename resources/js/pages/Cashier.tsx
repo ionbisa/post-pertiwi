@@ -1,3 +1,4 @@
+import Thumbnail from '../components/Thumbnail';
 import {useEffect, useRef, useState} from 'react';
 import {router, useForm, usePoll} from '@inertiajs/react';
 import Layout, {Empty, Errors} from '../components/Layout';
@@ -209,7 +210,7 @@ export default function Cashier({products, documents, transactionDate, currentSh
                                     data-in-cart={inCart ? 'true' : undefined} disabled={unavailable || form.processing}
                                     aria-label={`Tambah ${product.name}, ${product.sku} ke keranjang`}
                                     onClick={() => selectProduct(product)}>
-                                    {product.photo_url ? <img src={product.photo_url} alt="" loading="lazy"/> :
+                                    {product.thumbnail_url ? <Thumbnail key={product.thumbnail_url} url={product.thumbnail_url} alt=""/> :
                                         <span className="pos-photo-placeholder"><i className="bi bi-image" aria-hidden="true"/></span>}
                                     <span className="pos-product-details">
                                         <small>{product.sku}</small>

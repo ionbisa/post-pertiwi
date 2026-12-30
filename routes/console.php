@@ -19,3 +19,27 @@ return 1;
     User::create(['name' => $name, 'email' => $email, 'role' => 'master_admin', 'password' => Hash::make($password)]);
     $this->info('Akun owner berhasil dibuat.');
 })->purpose('Membuat akun operator penuh tanpa kata sandi bawaan');
+
+Artisan::command('products:thumbnails', function (\App\Services\ProductThumbnail $thumbnails) {
+    if (!function_exists('imagewebp')) {
+        $this->error('Aktifkan GD dengan dukungan WebP.');
+
+        return 1;
+    }
+    $created = $failed = $skipped = 0;
+    foreach (\App\Models\Product::whereNotNull('photo_path')->select('id', 'photo_path')->lazyById(100) as $product) {
+        try {
+            if ($thumbnails->generate($product->photo_path)) {
+                $created++;
+            } else {
+                $skipped++;
+            }
+        } catch (Throwable $error) {
+            $failed++;
+            $this->warn("Produk {$product->id}: {$error->getMessage()}");
+        }
+    }
+    $this->info("Dibuat: $created, dilewati: $skipped, gagal: $failed");
+
+    return $failed ? 1 : 0;
+})->purpose('Buat thumbnail privat untuk foto produk yang belum diproses');

@@ -1,4 +1,4 @@
-export type Product={id:number;sku:string;category:string;supplier:string;name:string;color:string;size:string;selling_price:string;member_price:string;reseller_price:string;photo_url: string | null;warehouse_stock?:number|null};
+export type Product={id:number;sku:string;category:string;supplier:string;name:string;color:string;size:string;selling_price:string;member_price:string;reseller_price:string;photo_url: string | null;thumbnail_url:string|null;warehouse_stock?:number|null};
 export const customerTiers = {member: 'Member', reseller: 'Reseller', public: 'Umum'};
 export type CustomerTier = keyof typeof customerTiers;
 export const productPrice = (product: Product, tier: CustomerTier) =>

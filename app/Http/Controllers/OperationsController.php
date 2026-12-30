@@ -13,6 +13,7 @@ use App\Models\StockBalance;
 use App\Models\StockLocation;
 use App\Models\Branch;
 use App\Services\InventoryService;
+use App\Services\ProductThumbnail;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -515,8 +516,20 @@ class OperationsController extends Controller
             throw $exception;
         }
 
-        if ($photoPath !== null && $oldPhoto !== null) {
-            Storage::disk('local')->delete($oldPhoto);
+        if ($photoPath !== null) {
+            try {
+                app(ProductThumbnail::class)->generate($photoPath);
+            } catch (\Throwable $error) {
+                report($error);
+            }
+            $this->removeUnusedThumbnail($oldPhoto);
+        }
+    }
+
+    private function removeUnusedThumbnail(?string $path): void
+    {
+        if ($path && !Product::where('photo_path', $path)->exists()) {
+            Storage::disk('local')->delete(ProductThumbnail::path($path));
         }
     }
 
@@ -540,19 +553,26 @@ class OperationsController extends Controller
             return $photoPath;
         });
 
-        if ($photoPath !== null) {
-            Storage::disk('local')->delete($photoPath);
-        }
+        $this->removeUnusedThumbnail($photoPath);
 
         return back()->with('success', 'Produk berhasil dihapus.');
     }
 
-    public function productPhoto(Product $product)
+    public function productPhoto(Request $request, Product $product)
     {
         $disk = Storage::disk('local');
         abort_unless($product->photo_path && $disk->exists($product->photo_path), 404);
 
-        return $disk->response($product->photo_path);
+        $version = hash('sha256', $product->photo_path);
+        abort_if($request->has('v') && $request->query('v') !== $version, 404);
+        $thumbnail = $request->boolean('thumbnail');
+        $path = $thumbnail ? ProductThumbnail::path($product->photo_path) : $product->photo_path;
+        $fallback = $thumbnail && !$disk->exists($path);
+
+        return $disk->response($fallback ? $product->photo_path : $path, null, [
+            'Cache-Control' => $request->has('v') && !$fallback ? 'private, max-age=86400' : 'private, no-store',
+            'Vary' => 'Cookie',
+        ]);
     }
 
     public function members()

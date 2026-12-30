@@ -12,6 +12,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use App\Services\InventoryService;
+use App\Services\ProductThumbnail;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -336,6 +337,66 @@ class OperationsTest extends TestCase
             ->get($product->photo_url)->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->app['auth']->forgetGuards();
         $this->get($product->photo_url)->assertRedirect('/login');
+    }
+
+    public function test_private_thumbnails_and_catalog_follow_photo_replacement(): void
+    {
+        $disk = Storage::fake('local');
+        $master = User::factory()->create(['role' => 'master_admin']);
+        $data = $this->product->only('sku', 'category', 'supplier', 'name', 'color', 'size', 'selling_price');
+        $data['sku'] = 'AAA-PHOTO';
+        $this->actingAs($master)->post('/produk', $data + [
+            'photo' => UploadedFile::fake()->image('large.jpg', 1200, 600),
+        ])->assertSessionHasNoErrors();
+        $product = Product::whereSku($data['sku'])->sole();
+        $original = $product->photo_path;
+        $bytes = $disk->get($original);
+        $url = $product->thumbnail_url;
+        $thumb = ProductThumbnail::path($original);
+        $this->assertSame([400, 200], array_slice(getimagesize($disk->path($thumb)), 0, 2));
+        $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->assertTrue($response->headers->hasCacheControlDirective('private'));
+        $this->assertSame(86400, $response->baseResponse->getMaxAge());
+        $this->assertSame($disk->get($thumb), $response->streamedContent());
+
+        for ($i = 0; $i < 11; $i++) {
+            Product::create(['sku' => "ZZ-$i"] + $data);
+        }
+        $this->get('/katalog-reseller')->assertInertia(fn ($page) => $page
+            ->component('ResellerCatalog')->has('products', Product::count())
+            ->where('products.0.thumbnail_url', $url)->missing('products.0.photo_path'));
+
+        $this->patch('/produk/'.$product->id, $data + [
+            'photo' => UploadedFile::fake()->image('small.png', 70, 90),
+        ])->assertSessionHasNoErrors();
+        $product->refresh();
+        $this->assertNotSame($url, $product->thumbnail_url);
+        $this->get($url)->assertNotFound();
+        $this->assertSame($bytes, $disk->get($original));
+        $disk->assertMissing($thumb);
+        $newThumb = ProductThumbnail::path($product->photo_path);
+        $this->assertSame([70, 90], array_slice(getimagesize($disk->path($newThumb)), 0, 2));
+
+        $this->app['auth']->forgetGuards();
+        $this->get($product->thumbnail_url)->assertRedirect('/login');
+        $this->actingAs($master)->delete('/produk/'.$product->id)->assertRedirect();
+        $disk->assertMissing($newThumb);
+        $disk->assertExists($product->photo_path);
+    }
+
+    public function test_legacy_thumbnail_command_is_repeatable_and_keeps_original(): void
+    {
+        $disk = Storage::fake('local');
+        $source = UploadedFile::fake()->image('legacy.png', 600, 900)->store('product-photos', 'local');
+        $this->product->update(['photo_path' => $source]);
+        $bytes = $disk->get($source);
+        $this->actingAs($this->owner)->get($this->product->thumbnail_url)
+            ->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->artisan('products:thumbnails')->expectsOutputToContain('Dibuat: 1')->assertSuccessful();
+        $this->artisan('products:thumbnails')->expectsOutputToContain('dilewati: 1')->assertSuccessful();
+        $this->assertSame($bytes, $disk->get($source));
+        $this->assertSame($source, $this->product->refresh()->photo_path);
+        $disk->assertExists(ProductThumbnail::path($source));
     }
 
     public function test_catalog_permissions_and_deletion_preserve_stock_history(): void
